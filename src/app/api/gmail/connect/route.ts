@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { apiRateLimitRule } from "@/lib/api-rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 import {
   buildGmailAuthorizationUrl,
   createGmailState,
@@ -12,16 +13,7 @@ import { isTokenEncryptionConfigured } from "@/lib/token-encryption";
 
 export async function GET(request: NextRequest) {
   const ip = await getRequestIp(request.headers);
-  const decision = await enforceRateLimit(
-    [
-      {
-        key: rateLimitKey("gmail-connect-ip", ip),
-        limit: 20,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
-    true,
-  );
+  const decision = await enforceRateLimit([apiRateLimitRule("gmail-connect-ip", ip)], true);
   if (!decision.allowed) return tooManyRequests(decision);
 
   const userId = await getSessionUserId();

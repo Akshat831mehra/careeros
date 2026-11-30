@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 import { useMounted } from "@/lib/use-mounted";
 
@@ -9,7 +9,7 @@ const options = [
   { value: "light", label: "Light", description: "Bright and crisp", icon: Sun },
   { value: "dark", label: "Dark", description: "Easy on the eyes", icon: Moon },
   { value: "system", label: "System", description: "Match your device", icon: Monitor },
-];
+] as const;
 
 export function AppearanceSettings() {
   const { theme, setTheme } = useTheme();

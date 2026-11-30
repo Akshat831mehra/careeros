@@ -99,5 +99,6 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npx prisma migrate deploy
+      - run: npm run db:seed-job-titles
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

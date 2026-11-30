@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { apiRateLimitRule, type ApiRateLimitScope } from "@/lib/api-rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 import { requireApiUser } from "@/lib/session";
 import {
   ensureIntegrationToken,
@@ -8,16 +9,9 @@ import {
 
 async function limit(request: NextRequest, action: "read" | "regenerate") {
   const ip = await getRequestIp(request.headers);
-  return enforceRateLimit(
-    [
-      {
-        key: rateLimitKey(`integration-token-${action}-ip`, ip),
-        limit: action === "regenerate" ? 10 : 120,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
-    true,
-  );
+  const scope: ApiRateLimitScope =
+    action === "regenerate" ? "integration-token-regenerate-ip" : "integration-token-read-ip";
+  return enforceRateLimit([apiRateLimitRule(scope, ip)], true);
 }
 
 export async function GET(request: NextRequest) {

@@ -27,10 +27,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LocationAutocomplete } from "@/components/jobs/location-autocomplete";
-import { RoleAutocomplete } from "@/components/jobs/role-autocomplete";
+import { JobTitleAutocomplete } from "@/components/autocomplete/job-title-autocomplete";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { deleteJson, patchJson, postJson } from "@/lib/client-api";
+import { MAX_JOB_TITLE_LENGTH } from "@/lib/job-title-utils";
 import { launchTrackedPortalUrl } from "@/lib/portal-launch-client";
 import { savedSearchLocations } from "@/lib/location-utils";
 import { deleteDraftByKey, useDraft } from "@/lib/use-draft";
@@ -441,12 +442,14 @@ export function JobsWorkspace({
               hint="Start typing to find a role, or enter your own title."
               className="sm:col-span-1"
             >
-              <RoleAutocomplete
+              <JobTitleAutocomplete
                 name="query"
                 required
+                maxLength={MAX_JOB_TITLE_LENGTH}
                 value={query}
-                onChange={(next) => setDraft((current) => ({ ...current, query: next }))}
+                onValueChange={(next) => setDraft((current) => ({ ...current, query: next }))}
                 placeholder="e.g. DevOps Engineer"
+                aria-label="Your Role"
               />
             </Field>
             <Field label="Location" hint={editing ? "Edit or remove individual cities before updating." : "Choose one or more cities."}>

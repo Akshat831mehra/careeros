@@ -1,23 +1,15 @@
 import { ApplicationDetectionStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { apiRateLimitRule } from "@/lib/api-rate-limit";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 import { getSessionUserId } from "@/lib/session";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: RouteContext) {
   const ip = await getRequestIp(request.headers);
-  const decision = await enforceRateLimit(
-    [
-      {
-        key: rateLimitKey("gmail-detection-dismiss-ip", ip),
-        limit: 60,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
-    true,
-  );
+  const decision = await enforceRateLimit([apiRateLimitRule("gmail-detection-dismiss-ip", ip)], true);
   if (!decision.allowed) return tooManyRequests(decision);
 
   const userId = await getSessionUserId();

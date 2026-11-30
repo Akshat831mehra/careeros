@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { apiRateLimitRule } from "@/lib/api-rate-limit";
 import { runDueJobs } from "@/lib/background-jobs";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { enqueueStaleGmailSyncs } from "@/lib/gmail-sync";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 
 async function processJobs(request: Request) {
   if (!isCronAuthorized(request)) {
@@ -11,18 +12,7 @@ async function processJobs(request: Request) {
 
   const ip = await getRequestIp(request.headers);
   const decision = await enforceRateLimit(
-    [
-      {
-        key: rateLimitKey("cron-ip", ip),
-        limit: 60,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-      {
-        key: rateLimitKey("cron-global", "process-jobs"),
-        limit: 120,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
+    [apiRateLimitRule("cron-ip", ip), apiRateLimitRule("cron-global", "process-jobs")],
     true,
   );
   if (!decision.allowed) return tooManyRequests(decision);

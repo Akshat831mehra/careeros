@@ -17,8 +17,9 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed-job-titles": "tsx prisma/seed-job-titles.ts",
     "db:studio": "prisma studio",
-    "setup": "prisma migrate deploy && npm run db:generate"
+    "setup": "prisma migrate deploy && npm run db:generate && npm run db:seed-job-titles"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { apiRateLimitRule } from "@/lib/api-rate-limit";
 import { createCorrelationId, logInternalError } from "@/lib/errors";
 import { ingestCapturedJobs, portalCorsHeaders, resolveApiUser } from "@/lib/job-radar";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 import { readBoundedJson } from "@/lib/request-body";
 import { firstZodMessage, isZodError, jobIngestSchema } from "@/lib/validations";
 
@@ -25,16 +26,7 @@ export async function OPTIONS(request: Request) {
 export async function POST(request: Request) {
   const headers = portalCorsHeaders(request);
   const ip = await getRequestIp(request.headers);
-  const decision = await enforceRateLimit(
-    [
-      {
-        key: rateLimitKey("jobs-ingest-ip", ip),
-        limit: 120,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
-    true,
-  );
+  const decision = await enforceRateLimit([apiRateLimitRule("jobs-ingest-ip", ip)], true);
   if (!decision.allowed) return tooManyRequests(decision, headers);
 
   const userId = await resolveApiUser(request);

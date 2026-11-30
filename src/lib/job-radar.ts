@@ -1,15 +1,20 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   ActivityType,
+  ApplicationDetectionSource,
+  ApplicationEventType,
   ApplicationStatus,
+  ApplicationVerificationStatus,
   CompanyStatus,
   JobCaptureKind,
   JobCaptureStatus,
-  JobSource,
   Prisma,
 } from "@prisma/client";
+import { applicationEventSource } from "@/lib/application-events";
+import { applicationDedupeKey, isPrismaUniqueViolation, normalizeJobUrl } from "@/lib/application-dedupe";
 import { prisma } from "@/lib/prisma";
 import { getSessionUserId } from "@/lib/session";
+import { decryptSecret, encryptSecret } from "@/lib/token-encryption";
 import { JOB_SOURCE_LABELS } from "@/lib/constants";
 import type { JobIngestInput } from "@/lib/validations";
 
@@ -17,72 +22,166 @@ function newToken() {
   return randomBytes(32).toString("hex");
 }
 
+/**
+ * Runs independent jobs with bounded parallelism. A failure never leaves a
+ * worker still running after the promise rejects, so partial ingest progress is
+ * deterministic and safe to retry (BUG-029).
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!Number.isInteger(limit) || limit < 1) throw new Error("Concurrency limit must be positive");
+
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  let failed = false;
+  const failures: unknown[] = [];
+
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      for (;;) {
+        if (failed) return;
+        const index = cursor;
+        cursor += 1;
+        if (index >= items.length) return;
+        try {
+          results[index] = await worker(items[index], index);
+        } catch (error) {
+          failed = true;
+          failures.push(error);
+          return;
+        }
+      }
+    }),
+  );
+
+  if (failures.length > 0) throw failures[0];
+  return results;
+}
+
+const configuredTtl = Number(process.env.INTEGRATION_TOKEN_TTL_SECONDS ?? 604800);
+export const INTEGRATION_TOKEN_TTL_SECONDS = Number.isFinite(configuredTtl)
+  ? Math.min(Math.max(Math.trunc(configuredTtl), 3600), 30 * 24 * 60 * 60)
+  : 7 * 24 * 60 * 60;
+
+export function hashIntegrationToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function tokenContext(userId: string) {
+  return `integration:${userId}`;
+}
+
+function tokenExpiry() {
+  return new Date(Date.now() + INTEGRATION_TOKEN_TTL_SECONDS * 1000);
+}
+
+async function storeIntegrationToken(userId: string, token: string) {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      apiToken: null,
+      apiTokenEncrypted: encryptSecret(token, tokenContext(userId)),
+      apiTokenHash: hashIntegrationToken(token),
+      apiTokenExpiresAt: tokenExpiry(),
+      apiTokenLastUsedAt: new Date(),
+    },
+  });
+}
+
+/** Return the current raw token, transparently upgrading pre-hardening rows. */
 export async function ensureIntegrationToken(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { apiToken: true },
+    select: {
+      apiToken: true,
+      apiTokenEncrypted: true,
+      apiTokenHash: true,
+      apiTokenExpiresAt: true,
+    },
   });
-  if (user?.apiToken) return user.apiToken;
+  const expired = user?.apiTokenExpiresAt ? user.apiTokenExpiresAt.getTime() <= Date.now() : false;
+
+  if (user?.apiTokenEncrypted && user.apiTokenHash && !expired) {
+    try {
+      return decryptSecret(user.apiTokenEncrypted, tokenContext(userId));
+    } catch {
+      // Fall through to rotation below; a bad ciphertext must not lock the user out.
+    }
+  }
+
+  if (user?.apiToken && !expired) {
+    // Legacy plaintext row: hash it and remove the plaintext without changing
+    // the bookmarklet the user already saved.
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        apiToken: null,
+        apiTokenEncrypted: encryptSecret(user.apiToken, tokenContext(userId)),
+        apiTokenHash: hashIntegrationToken(user.apiToken),
+        apiTokenExpiresAt: tokenExpiry(),
+      },
+    });
+    return user.apiToken;
+  }
 
   const token = newToken();
-  await prisma.user.update({ where: { id: userId }, data: { apiToken: token } });
+  await storeIntegrationToken(userId, token);
   return token;
 }
 
 export async function regenerateIntegrationToken(userId: string) {
   const token = newToken();
-  await prisma.user.update({ where: { id: userId }, data: { apiToken: token } });
+  await storeIntegrationToken(userId, token);
   return token;
 }
 
-const PORTAL_HOSTS = [
-  "linkedin.com",
-  "www.linkedin.com",
-  "naukri.com",
-  "www.naukri.com",
-  "indeed.com",
-  "www.indeed.com",
-  "in.indeed.com",
-  "indeed.co.in",
-  "www.indeed.co.in",
-  "instahyre.com",
-  "www.instahyre.com",
-  "cutshort.io",
-  "www.cutshort.io",
-  "hirist.com",
-  "www.hirist.com",
-  "hirist.tech",
-  "www.hirist.tech",
-  "wellfound.com",
-  "www.wellfound.com",
-  "angellist.com",
-  "www.angellist.com",
+const DEFAULT_PORTAL_ORIGINS = [
+  "https://linkedin.com",
+  "https://www.linkedin.com",
+  "https://naukri.com",
+  "https://www.naukri.com",
+  "https://indeed.com",
+  "https://www.indeed.com",
+  "https://in.indeed.com",
+  "https://indeed.co.in",
+  "https://www.indeed.co.in",
+  "https://instahyre.com",
+  "https://www.instahyre.com",
+  "https://cutshort.io",
+  "https://www.cutshort.io",
+  "https://hirist.com",
+  "https://www.hirist.com",
+  "https://hirist.tech",
+  "https://www.hirist.tech",
+  "https://wellfound.com",
+  "https://www.wellfound.com",
+  "https://angellist.com",
+  "https://www.angellist.com",
 ];
+
+function exactOrigin(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function allowedPortalOrigins() {
+  const configured = process.env.PORTAL_CORS_ORIGINS?.split(",")
+    .map(exactOrigin)
+    .filter((value): value is string => value !== null);
+  return new Set(configured?.length ? configured : DEFAULT_PORTAL_ORIGINS);
+}
 
 export function portalCorsHeaders(request: Request): HeadersInit {
   const origin = request.headers.get("origin");
-  if (!origin) return {};
-
-  let allowed = PORTAL_HOSTS.includes(origin);
-  try {
-    const hostname = new URL(origin).hostname.toLowerCase();
-    allowed =
-      PORTAL_HOSTS.includes(hostname) ||
-      hostname.endsWith(".linkedin.com") ||
-      hostname.endsWith(".naukri.com") ||
-      hostname.endsWith(".indeed.com") ||
-      hostname.endsWith(".indeed.co.in") ||
-      hostname.endsWith(".instahyre.com") ||
-      hostname.endsWith(".cutshort.io") ||
-      hostname.endsWith(".hirist.com") ||
-      hostname.endsWith(".hirist.tech") ||
-      hostname.endsWith(".wellfound.com") ||
-      hostname.endsWith(".angellist.com");
-  } catch {
-    allowed = false;
-  }
-
-  if (!allowed) return {};
+  if (!origin || !allowedPortalOrigins().has(origin)) return {};
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -96,11 +195,30 @@ export async function resolveApiUser(request: Request): Promise<string | null> {
   if (authorization?.startsWith("Bearer ")) {
     const token = authorization.slice(7).trim();
     if (!token) return null;
+
+    const digest = hashIntegrationToken(token);
     const user = await prisma.user.findUnique({
+      where: { apiTokenHash: digest },
+      select: { id: true, apiTokenExpiresAt: true },
+    });
+    if (user && (!user.apiTokenExpiresAt || user.apiTokenExpiresAt.getTime() > Date.now())) {
+      await prisma.user
+        .update({
+          where: { id: user.id },
+          data: { apiTokenLastUsedAt: new Date() },
+        })
+        .catch(() => undefined);
+      return user.id;
+    }
+
+    // One-time compatibility path for bookmarklets saved before hashing.
+    const legacy = await prisma.user.findUnique({
       where: { apiToken: token },
       select: { id: true },
     });
-    return user?.id ?? null;
+    if (!legacy) return null;
+    await storeIntegrationToken(legacy.id, token);
+    return legacy.id;
   }
   return getSessionUserId();
 }
@@ -127,9 +245,21 @@ async function findOrCreateCompany(
     return { id: existing.id, created: false };
   }
 
-  const company = await prisma.company.create({
-    data: { userId, name, website: website || null, status },
-  });
+  let company;
+  try {
+    company = await prisma.company.create({
+      data: { userId, name, website: website || null, status },
+    });
+  } catch (error) {
+    if (!isPrismaUniqueViolation(error)) throw error;
+    // A concurrent ingest created the same case-insensitive name first.
+    const winner = await prisma.company.findFirst({
+      where: { userId, name: { equals: name, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (!winner) throw error;
+    return { id: winner.id, created: false };
+  }
   await prisma.activityLog.create({
     data: {
       userId,
@@ -164,7 +294,10 @@ export async function ingestCapturedJobs(userId: string, input: JobIngestInput) 
     applicationsUpdated: 0,
   };
 
-  for (const job of input.jobs) {
+  const INGEST_CONCURRENCY = 5;
+
+  await mapWithConcurrency(input.jobs, INGEST_CONCURRENCY, async (job) => {
+    const normalizedUrl = normalizeJobUrl(job.url);
     const appliedAt = isApplied
       ? job.appliedAt
         ? new Date(job.appliedAt)
@@ -180,81 +313,179 @@ export async function ingestCapturedJobs(userId: string, input: JobIngestInput) 
     );
     if (companyResult.created) result.companiesCreated += 1;
 
-    const existingApplication = await prisma.application.findFirst({
-      where: { userId, postingUrl: job.url },
-      select: { id: true, status: true, referralSource: true },
+    const dedupeKey = applicationDedupeKey({
+      title: job.title,
+      companyId: companyResult.id,
+      dateApplied: appliedAt,
+      postingUrl: job.url,
+      portal: input.source,
+      externalJobId: job.externalId?.trim() || null,
     });
 
+    const orConditions: Prisma.ApplicationWhereInput[] = [
+      { postingUrl: job.url },
+      { dedupeKey },
+    ];
+    if (normalizedUrl) orConditions.push({ normalizedPostingUrl: normalizedUrl });
+    if (job.externalId?.trim()) {
+      orConditions.push({ portal: input.source, externalJobId: job.externalId.trim() });
+    }
+
+    const applicationSelect = {
+      id: true,
+      status: true,
+      referralSource: true,
+    } satisfies Prisma.ApplicationSelect;
+
+    let existingApplication = await prisma.application.findFirst({
+      where: { userId, OR: orConditions },
+      select: applicationSelect,
+    });
     let applicationId: string;
-    if (existingApplication) {
-      applicationId = existingApplication.id;
-      const shouldUpdate = isApplied && existingApplication.status !== ApplicationStatus.APPLIED;
+    let createdApplication = false;
+    const createdStatus = isApplied ? ApplicationStatus.APPLIED : ApplicationStatus.INTERESTED;
 
-      await prisma.application.update({
-        where: { id: applicationId },
-        data: {
-          companyId: companyResult.id,
-          title: job.title,
-          ...(job.location ? { location: job.location } : {}),
-          ...(job.description ? { description: job.description } : {}),
-          ...(job.employmentType ? { employmentType: job.employmentType } : {}),
-          ...(job.salaryText ? { salaryRange: job.salaryText } : {}),
-          ...(isApplied
-            ? {
-                status: ApplicationStatus.APPLIED,
-                dateApplied: appliedAt,
-                referralSource: existingApplication.referralSource ?? `Auto-captured from ${sourceLabel}`,
-              }
-            : {}),
-        },
-      });
-
-      if (shouldUpdate) {
-        await prisma.activityLog.create({
+    if (!existingApplication) {
+      try {
+        const application = await prisma.application.create({
           data: {
             userId,
-            type: ActivityType.APPLICATION_SUBMITTED,
-            title: `Application submitted: ${job.title}`,
-            description: `Auto-captured from ${sourceLabel}`,
             companyId: companyResult.id,
-            applicationId,
-            metadata: { source: sourceLabel, automated: true },
+            title: job.title,
+            description: job.description ?? null,
+            postingUrl: job.url,
+            normalizedPostingUrl: normalizedUrl,
+            portal: input.source,
+            externalJobId: job.externalId?.trim() || null,
+            location: job.location ?? null,
+            employmentType: job.employmentType ?? "Full-time",
+            salaryRange: job.salaryText ?? null,
+            dateApplied: appliedAt,
+            dedupeKey,
+            status: createdStatus,
+            detectionSource: ApplicationDetectionSource.BOOKMARKLET,
+            verificationStatus: isApplied
+              ? ApplicationVerificationStatus.USER_CONFIRMED
+              : ApplicationVerificationStatus.UNVERIFIED,
+            referralSource: `Auto-captured from ${sourceLabel}`,
           },
+          select: applicationSelect,
         });
-        result.applicationsUpdated += 1;
+        applicationId = application.id;
+        createdApplication = true;
+      } catch (error) {
+        if (!isPrismaUniqueViolation(error)) throw error;
+        // A concurrent worker won the identity race; adopt its row.
+        const raced = await prisma.application.findFirst({
+          where: { userId, dedupeKey },
+          select: applicationSelect,
+        });
+        if (!raced) throw error;
+        existingApplication = raced;
+        applicationId = raced.id;
       }
     } else {
-      const application = await prisma.application.create({
-        data: {
-          userId,
-          companyId: companyResult.id,
-          title: job.title,
-          description: job.description ?? null,
-          postingUrl: job.url,
-          location: job.location ?? null,
-          employmentType: job.employmentType ?? "Full-time",
-          salaryRange: job.salaryText ?? null,
-          dateApplied: appliedAt,
-          status: isApplied ? ApplicationStatus.APPLIED : ApplicationStatus.INTERESTED,
-          referralSource: `Auto-captured from ${sourceLabel}`,
-        },
-      });
-      applicationId = application.id;
-      result.applicationsCreated += 1;
+      applicationId = existingApplication.id;
+    }
 
-      if (isApplied) {
-        await prisma.activityLog.create({
+    const eventSource = applicationEventSource(ApplicationDetectionSource.BOOKMARKLET);
+
+    if (createdApplication) {
+      result.applicationsCreated += 1;
+      await prisma.$transaction(async (tx) => {
+        await tx.applicationEvent.create({
           data: {
             userId,
-            type: ActivityType.APPLICATION_SUBMITTED,
-            title: `Application submitted: ${job.title}`,
-            description: `Auto-captured from ${sourceLabel}`,
-            companyId: companyResult.id,
             applicationId,
+            type: ApplicationEventType.CREATED,
+            source: eventSource,
+            newStatus: createdStatus,
             metadata: { source: sourceLabel, automated: true },
           },
         });
-      }
+
+        if (isApplied) {
+          await tx.activityLog.create({
+            data: {
+              userId,
+              type: ActivityType.APPLICATION_SUBMITTED,
+              title: `Application submitted: ${job.title}`,
+              description: `Auto-captured from ${sourceLabel}`,
+              companyId: companyResult.id,
+              applicationId,
+              metadata: { source: sourceLabel, automated: true },
+            },
+          });
+          await tx.applicationEvent.create({
+            data: {
+              userId,
+              applicationId,
+              type: ApplicationEventType.MARKED_APPLIED,
+              source: eventSource,
+              oldStatus: ApplicationStatus.INTERESTED,
+              newStatus: ApplicationStatus.APPLIED,
+              metadata: { source: sourceLabel, automated: true },
+            },
+          });
+        }
+      });
+    } else {
+      const prior = existingApplication as { id: string; status: ApplicationStatus; referralSource: string | null };
+      const shouldUpdate = isApplied && prior.status !== ApplicationStatus.APPLIED;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.application.update({
+          where: { id: applicationId },
+          data: {
+            companyId: companyResult.id,
+            title: job.title,
+            normalizedPostingUrl: normalizedUrl,
+            portal: input.source,
+            externalJobId: job.externalId?.trim() || null,
+            dedupeKey,
+            ...(job.location ? { location: job.location } : {}),
+            ...(job.description ? { description: job.description } : {}),
+            ...(job.employmentType ? { employmentType: job.employmentType } : {}),
+            ...(job.salaryText ? { salaryRange: job.salaryText } : {}),
+            ...(isApplied
+              ? {
+                  status: ApplicationStatus.APPLIED,
+                  dateApplied: appliedAt,
+                  detectionSource: ApplicationDetectionSource.BOOKMARKLET,
+                  verificationStatus: ApplicationVerificationStatus.USER_CONFIRMED,
+                  referralSource: prior.referralSource ?? `Auto-captured from ${sourceLabel}`,
+                }
+              : {}),
+          },
+        });
+
+        if (shouldUpdate) {
+          await tx.activityLog.create({
+            data: {
+              userId,
+              type: ActivityType.APPLICATION_SUBMITTED,
+              title: `Application submitted: ${job.title}`,
+              description: `Auto-captured from ${sourceLabel}`,
+              companyId: companyResult.id,
+              applicationId,
+              metadata: { source: sourceLabel, automated: true },
+            },
+          });
+          await tx.applicationEvent.create({
+            data: {
+              userId,
+              applicationId,
+              type: ApplicationEventType.MARKED_APPLIED,
+              source: eventSource,
+              oldStatus: prior.status,
+              newStatus: ApplicationStatus.APPLIED,
+              metadata: { source: sourceLabel, automated: true },
+            },
+          });
+        }
+      });
+
+      if (shouldUpdate) result.applicationsUpdated += 1;
     }
 
     const captureData = {
@@ -288,13 +519,15 @@ export async function ingestCapturedJobs(userId: string, input: JobIngestInput) 
     });
 
     if (existingCapture) {
-      await prisma.jobCapture.update({ where: { id: existingCapture.id }, data: captureData });
+      const captureUpdate: Prisma.JobCaptureUncheckedUpdateInput = { ...captureData };
+      delete captureUpdate.status;
+      await prisma.jobCapture.update({ where: { id: existingCapture.id }, data: captureUpdate });
       result.updated += 1;
     } else {
       await prisma.jobCapture.create({ data: captureData });
       result.created += 1;
     }
-  }
+  });
 
   return result;
 }

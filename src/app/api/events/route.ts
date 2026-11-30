@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ActivityType, EventType } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { validateRelatedConsistency } from "@/lib/relation-consistency";
 import { getSessionUserId } from "@/lib/session";
 import { eventCreateSchema } from "@/lib/validations";
 
@@ -45,34 +46,43 @@ export async function POST(request: Request) {
       applicationId = application.id;
     }
 
-    const event = await prisma.calendarEvent.create({
-      data: {
-        userId,
-        title: data.title,
-        type: data.type,
-        startAt,
-        endAt,
-        allDay: data.allDay,
-        companyId: data.companyId || null,
-        contactId: data.contactId || null,
-        applicationId,
-        description: data.description,
-        completed: data.completed,
-      },
+    const relationError = await validateRelatedConsistency(userId, {
+      companyId: data.companyId,
+      contactId: data.contactId,
+      applicationId,
     });
+    if (relationError) return NextResponse.json({ error: relationError }, { status: 400 });
 
-    await prisma.activityLog.create({
-      data: {
-        userId,
-        type: data.type === EventType.INTERVIEW ? ActivityType.INTERVIEW_SCHEDULED : ActivityType.EVENT_SCHEDULED,
-        title:
-          data.type === EventType.INTERVIEW
-            ? `Interview scheduled: ${data.title}`
-            : `Scheduled: ${data.title}`,
-        description: data.description,
-        companyId: data.companyId || undefined,
-        contactId: data.contactId || undefined,
-      },
+    const event = await prisma.$transaction(async (tx) => {
+      const created = await tx.calendarEvent.create({
+        data: {
+          userId,
+          title: data.title,
+          type: data.type,
+          startAt,
+          endAt,
+          allDay: data.allDay,
+          companyId: data.companyId || null,
+          contactId: data.contactId || null,
+          applicationId,
+          description: data.description,
+          completed: data.completed,
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          userId,
+          type: data.type === EventType.INTERVIEW ? ActivityType.INTERVIEW_SCHEDULED : ActivityType.EVENT_SCHEDULED,
+          title:
+            data.type === EventType.INTERVIEW
+              ? `Interview scheduled: ${created.title}`
+              : `Scheduled: ${created.title}`,
+          description: created.description,
+          companyId: data.companyId || undefined,
+          contactId: data.contactId || undefined,
+        },
+      });
+      return created;
     });
 
     return NextResponse.json({ event }, { status: 201 });

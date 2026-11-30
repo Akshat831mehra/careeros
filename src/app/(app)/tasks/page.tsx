@@ -98,7 +98,6 @@ export default async function TasksPage({ searchParams }: { searchParams: Search
 
   const pending = allTasks.filter((task) => task.status === TaskStatus.PENDING).length;
   const inProgress = allTasks.filter((task) => task.status === TaskStatus.IN_PROGRESS).length;
-  const completed = allTasks.filter((task) => task.status === TaskStatus.COMPLETED).length;
   const overdue = allTasks.filter(
     (task) => task.dueDate && isBefore(task.dueDate, todayStart) && task.status !== TaskStatus.COMPLETED,
   ).length;

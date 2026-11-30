@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { DRAFT_KEEPALIVE_LIMIT_BYTES, utf8ByteLength } from "@/lib/draft-limits";
 
 type DraftPayload = { draft?: { data?: unknown } | null };
 
@@ -8,11 +9,13 @@ type DraftState<T> = { key: string; value: T; ready: boolean };
 
 async function saveDraft(key: string, data: unknown) {
   try {
+    const body = JSON.stringify({ key, data });
+    const useKeepalive = utf8ByteLength(body) <= DRAFT_KEEPALIVE_LIMIT_BYTES;
     await fetch(`/api/drafts?key=${encodeURIComponent(key)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, data }),
-      keepalive: true,
+      body,
+      keepalive: useKeepalive,
     });
   } catch {
     // A failed draft write must never interrupt the user.

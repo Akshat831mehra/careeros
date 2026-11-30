@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError, profileUpdateSchema } from "@/lib/validations";
+import { profileUpdateSchema } from "@/lib/validations";
 
 export async function PATCH(request: Request) {
   const userId = await getSessionUserId();
@@ -23,9 +24,6 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ profile });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update profile. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update profile failed", error, "Could not update profile. Please try again.");
   }
 }

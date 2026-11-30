@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { ActivityType } from "@prisma/client";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
+import { validateRelatedConsistency } from "@/lib/relation-consistency";
 import { getSessionUserId } from "@/lib/session";
-import { eventUpdateSchema, firstZodMessage, isZodError } from "@/lib/validations";
+import { eventUpdateSchema, eventWindowError } from "@/lib/validations";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -17,12 +19,34 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     const existing = await prisma.calendarEvent.findFirst({
       where: { id, userId },
-      select: { id: true, title: true, completed: true },
+      select: {
+        id: true,
+        title: true,
+        completed: true,
+        startAt: true,
+        endAt: true,
+        companyId: true,
+        contactId: true,
+        applicationId: true,
+      },
     });
     if (!existing) return NextResponse.json({ error: "Event not found" }, { status: 404 });
 
-    if (data.startAt && Number.isNaN(new Date(data.startAt).getTime())) {
-      return NextResponse.json({ error: "Choose a valid date and time" }, { status: 400 });
+    if (data.startAt !== undefined || data.endAt !== undefined) {
+      const nextStartAt =
+        data.startAt !== undefined
+          ? data.startAt
+            ? new Date(data.startAt)
+            : null
+          : existing.startAt;
+      const nextEndAt =
+        data.endAt !== undefined
+          ? data.endAt
+            ? new Date(data.endAt)
+            : null
+          : existing.endAt;
+      const windowError = eventWindowError(nextStartAt, nextEndAt);
+      if (windowError) return NextResponse.json({ error: windowError }, { status: 400 });
     }
 
     if (data.companyId) {
@@ -40,6 +64,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       });
       if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
+
+    const relationError = await validateRelatedConsistency(userId, {
+      companyId: data.companyId !== undefined ? data.companyId : existing.companyId,
+      contactId: data.contactId !== undefined ? data.contactId : existing.contactId,
+      applicationId: data.applicationId !== undefined ? data.applicationId : existing.applicationId,
+    });
+    if (relationError) return NextResponse.json({ error: relationError }, { status: 400 });
 
     const event = await prisma.$transaction(async (tx) => {
       const updated = await tx.calendarEvent.update({
@@ -71,10 +102,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     return NextResponse.json({ event });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update event. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update event failed", error, "Could not update event. Please try again.");
   }
 }
 

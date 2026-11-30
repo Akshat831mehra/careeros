@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { ActivityType } from "@prisma/client";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { getSessionUserId } from "@/lib/session";
-import { companyUpdateSchema, firstZodMessage, isZodError } from "@/lib/validations";
+import { companyUpdateSchema } from "@/lib/validations";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -46,10 +47,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     return NextResponse.json({ company });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update company. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update company failed", error, "Could not update company. Please try again.");
   }
 }
 

@@ -13,17 +13,13 @@ import {
   WorkMode,
 } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import bcrypt from "bcryptjs";
 import { addDays, addHours, addMinutes, startOfDay, subDays, subHours } from "date-fns";
 import { jobTitleSeeds } from "../src/data/job-titles";
 import { normalizeJobTitle } from "../src/lib/job-title-utils";
 
 const prisma = new PrismaClient();
-
-const DEMO_EMAIL = "demo@careeros.app";
-const DEMO_PASSWORD = "careeros123";
 
 const day = startOfDay(new Date());
 
@@ -75,28 +71,35 @@ function createDemoPdf(title: string, fileName: string) {
 }
 
 async function main() {
-  console.log("🌱 Seeding CareerOS demo workspace…");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("The demo seed is disabled in production.");
+  }
+  if (process.env.CAREEROS_SEED_DEMO !== "true") {
+    throw new Error("Set CAREEROS_SEED_DEMO=true to create demo data. No data was changed.");
+  }
 
-  await prisma.activityLog.deleteMany();
-  await prisma.task.deleteMany();
-  await prisma.calendarEvent.deleteMany();
-  await prisma.outreach.deleteMany();
-  await prisma.emailTemplate.deleteMany();
-  await prisma.application.deleteMany();
-  await prisma.resume.deleteMany();
-  await prisma.contact.deleteMany();
-  await prisma.company.deleteMany();
-  await prisma.candidateProfile.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.jobTitleSuggestion.deleteMany();
+  const demoEmail = process.env.DEMO_EMAIL?.trim().toLowerCase();
+  const demoPasswordHash = process.env.DEMO_PASSWORD_HASH?.trim();
+  if (!demoEmail || !demoPasswordHash) {
+    throw new Error("DEMO_EMAIL and DEMO_PASSWORD_HASH are required for the demo seed.");
+  }
 
-  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
+  const existingDemo = await prisma.user.findUnique({
+    where: { email: demoEmail },
+    select: { id: true },
+  });
+  if (existingDemo) {
+    console.log("Demo workspace already exists; no records were changed.");
+    return;
+  }
+
+  console.log("🌱 Creating CareerOS demo workspace…");
 
   const user = await prisma.user.create({
     data: {
       name: "Hitesh Singh",
-      email: DEMO_EMAIL,
-      passwordHash,
+      email: demoEmail,
+      passwordHash: demoPasswordHash,
       profile: {
         create: {
           headline: "DevOps Engineer · Cloud Infrastructure · SRE",
@@ -148,7 +151,6 @@ async function main() {
   ];
   const resumeStorageRoot = path.join(process.cwd(), ".data", "resumes");
   const resumeStorageDir = path.join(resumeStorageRoot, user.id);
-  await rm(resumeStorageRoot, { recursive: true, force: true });
   await mkdir(resumeStorageDir, { recursive: true, mode: 0o700 });
 
   const resumes = [];
@@ -1019,7 +1021,7 @@ I've attached my resume and would be glad to share more detail if it's useful.
 
 Thanks,
 {{candidate_name}}`,
-      isDefault: true,
+      isDefault: false,
     },
     {
       name: "Referral request",
@@ -1033,21 +1035,21 @@ Would you be comfortable referring me internally, or pointing me to the right pe
 
 Really appreciate it,
 {{candidate_name}}`,
-      isDefault: true,
+      isDefault: false,
     },
     {
       name: "LinkedIn connection request",
       category: "LinkedIn",
       subject: "Connection request",
       body: `Hi {{name}} — I've been following the infrastructure work at {{company}} and would love to connect. I'm a platform engineer exploring {{job_title}} roles and would value your perspective.`,
-      isDefault: true,
+      isDefault: false,
     },
     {
       name: "LinkedIn follow-up",
       category: "LinkedIn",
       subject: "Following up",
       body: `Hi {{name}}, thanks for connecting. I wanted to follow up on my note about the {{job_title}} role at {{company}}. I'd be glad to share a bit more about my background if that's helpful.`,
-      isDefault: true,
+      isDefault: false,
     },
     {
       name: "Post-interview thank-you",
@@ -1061,7 +1063,7 @@ The conversation reinforced my excitement about the opportunity. Please let me k
 
 Best,
 {{candidate_name}}`,
-      isDefault: true,
+      isDefault: false,
     },
     {
       name: "Application follow-up",
@@ -1073,7 +1075,7 @@ I wanted to follow up on my application for the {{job_title}} role at {{company}
 
 Thanks,
 {{candidate_name}}`,
-      isDefault: true,
+      isDefault: false,
     },
   ];
 
@@ -1169,8 +1171,7 @@ Thanks,
     await prisma.activityLog.create({ data: { ...a, userId: user.id } });
   }
 
-  console.log("✅ Seed complete");
-  console.log(`   Demo account: ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+  console.log("✅ Demo workspace created");
 }
 
 main()

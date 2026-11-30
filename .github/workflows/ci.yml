@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TEST_DATABASE_URL: postgresql://careeros_test:careeros_test@127.0.0.1:5432/careeros_test
+  DATABASE_URL: postgresql://careeros_test:careeros_test@127.0.0.1:5432/careeros_test
+  AUTH_SECRET: integration-only-auth-secret-not-for-production
+  GMAIL_STATE_SECRET: integration-only-gmail-state-secret-not-for-production
+  TOKEN_ENCRYPTION_KEY: Y2FyZWVyb3MtaW50ZWdyYXRpb24tdGVzdC1rZXktMDA=
+  APP_ORIGIN: http://127.0.0.1:3000
+
+jobs:
+  static:
+    name: Static checks, unit tests, production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - name: Validate dependency tree
+        run: npm ls --depth=0
+      - name: Security audit (informational; Prisma 7 upgrade required for full clearance)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run build
+
+  integration:
+    name: Isolated database integration tests
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: careeros_test
+          POSTGRES_PASSWORD: careeros_test
+          POSTGRES_DB: careeros_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U careeros_test -d careeros_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run test:integration
+
+  e2e:
+    name: Playwright smoke tests
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: careeros_test
+          POSTGRES_PASSWORD: careeros_test
+          POSTGRES_DB: careeros_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U careeros_test -d careeros_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npx prisma migrate deploy
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

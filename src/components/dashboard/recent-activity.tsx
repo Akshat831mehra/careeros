@@ -14,6 +14,7 @@ import {
   UserPlus,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { DashboardData } from "@/lib/dashboard";
 import { cn, relativeTime } from "@/lib/utils";
@@ -92,13 +93,13 @@ export function RecentActivity({ data }: { data: DashboardData }) {
         )}
 
         <div className="mt-auto border-t border-border pt-3">
-          <a
+          <Link
             href="/applications"
             className="flex items-center gap-1 text-[10.5px] font-medium text-muted-strong transition-colors hover:text-foreground"
           >
             View application activity
             <ArrowRight className="h-3 w-3" />
-          </a>
+          </Link>
         </div>
       </CardContent>
     </Card>

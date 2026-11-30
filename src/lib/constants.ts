@@ -1,5 +1,11 @@
 import {
+  ApplicationDetectionProvider,
+  ApplicationDetectionSource,
+  ApplicationDetectionStatus,
+  ApplicationEventSource,
+  ApplicationEventType,
   ApplicationStatus,
+  ApplicationVerificationStatus,
   CompanyStatus,
   ContactType,
   EventType,
@@ -73,6 +79,7 @@ export const WORK_MODE_OPTIONS = options(WORK_MODES, WORK_MODE_LABELS);
 
 export const APPLICATION_STATUSES = [
   "INTERESTED",
+  "OPENED",
   "PREPARING",
   "APPLIED",
   "HR_CONTACTED",
@@ -86,6 +93,7 @@ export const APPLICATION_STATUSES = [
 ] as const satisfies readonly ApplicationStatus[];
 export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   INTERESTED: "Interested",
+  OPENED: "Opened",
   PREPARING: "Preparing",
   APPLIED: "Applied",
   HR_CONTACTED: "HR contacted",
@@ -99,6 +107,7 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
 };
 export const APPLICATION_STATUS_VARIANTS: Record<ApplicationStatus, BadgeVariant> = {
   INTERESTED: "default",
+  OPENED: "outline",
   PREPARING: "default",
   APPLIED: "info",
   HR_CONTACTED: "brand",
@@ -111,6 +120,86 @@ export const APPLICATION_STATUS_VARIANTS: Record<ApplicationStatus, BadgeVariant
   WITHDRAWN: "danger",
 };
 export const APPLICATION_STATUS_OPTIONS = options(APPLICATION_STATUSES, APPLICATION_STATUS_LABELS);
+
+export const APPLICATION_DETECTION_SOURCES = [
+  "MANUAL",
+  "BOOKMARKLET",
+  "EMAIL_AUTO",
+  "EMAIL_CONFIRMED",
+] as const satisfies readonly ApplicationDetectionSource[];
+export const APPLICATION_DETECTION_SOURCE_LABELS: Record<ApplicationDetectionSource, string> = {
+  MANUAL: "Manual",
+  BOOKMARKLET: "Bookmarklet",
+  EMAIL_AUTO: "Email (automatic)",
+  EMAIL_CONFIRMED: "Email (confirmed)",
+};
+export const APPLICATION_DETECTION_SOURCE_VARIANTS: Record<ApplicationDetectionSource, BadgeVariant> = {
+  MANUAL: "default",
+  BOOKMARKLET: "brand",
+  EMAIL_AUTO: "info",
+  EMAIL_CONFIRMED: "success",
+};
+export const APPLICATION_DETECTION_SOURCE_OPTIONS = options(
+  APPLICATION_DETECTION_SOURCES,
+  APPLICATION_DETECTION_SOURCE_LABELS,
+);
+
+export const APPLICATION_VERIFICATION_STATUSES = [
+  "UNVERIFIED",
+  "USER_CONFIRMED",
+  "EMAIL_VERIFIED",
+  "PENDING_REVIEW",
+] as const satisfies readonly ApplicationVerificationStatus[];
+export const APPLICATION_VERIFICATION_STATUS_LABELS: Record<ApplicationVerificationStatus, string> = {
+  UNVERIFIED: "Unverified",
+  USER_CONFIRMED: "User confirmed",
+  EMAIL_VERIFIED: "Email verified",
+  PENDING_REVIEW: "Pending review",
+};
+export const APPLICATION_VERIFICATION_STATUS_VARIANTS: Record<ApplicationVerificationStatus, BadgeVariant> = {
+  UNVERIFIED: "outline",
+  USER_CONFIRMED: "success",
+  EMAIL_VERIFIED: "brand",
+  PENDING_REVIEW: "warning",
+};
+export const APPLICATION_VERIFICATION_STATUS_OPTIONS = options(
+  APPLICATION_VERIFICATION_STATUSES,
+  APPLICATION_VERIFICATION_STATUS_LABELS,
+);
+
+export const APPLICATION_EVENT_TYPE_LABELS: Record<ApplicationEventType, string> = {
+  CREATED: "Application added",
+  STATUS_CHANGED: "Status changed",
+  MARKED_APPLIED: "Marked applied",
+  OPENED: "Job opened",
+  UPDATED: "Details updated",
+};
+
+export const APPLICATION_EVENT_SOURCE_LABELS: Record<ApplicationEventSource, string> = {
+  MANUAL: "Manual",
+  BOOKMARKLET: "Bookmarklet",
+  PORTAL: "Portal",
+  EMAIL_AUTO: "Email (automatic)",
+  SYSTEM: "System",
+};
+
+export const APPLICATION_DETECTION_PROVIDERS = ["GMAIL", "MANUAL"] as const satisfies readonly ApplicationDetectionProvider[];
+export const APPLICATION_DETECTION_PROVIDER_LABELS: Record<ApplicationDetectionProvider, string> = {
+  GMAIL: "Gmail",
+  MANUAL: "Manual",
+};
+
+export const APPLICATION_DETECTION_STATUSES = ["PENDING", "CONFIRMED", "DISMISSED"] as const satisfies readonly ApplicationDetectionStatus[];
+export const APPLICATION_DETECTION_STATUS_LABELS: Record<ApplicationDetectionStatus, string> = {
+  PENDING: "Needs review",
+  CONFIRMED: "Confirmed",
+  DISMISSED: "Dismissed",
+};
+export const APPLICATION_DETECTION_STATUS_VARIANTS: Record<ApplicationDetectionStatus, BadgeVariant> = {
+  PENDING: "warning",
+  CONFIRMED: "success",
+  DISMISSED: "default",
+};
 
 export const CONTACT_TYPES = [
   "HR",

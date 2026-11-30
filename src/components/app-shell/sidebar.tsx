@@ -14,7 +14,6 @@ import {
 import { useSignOut } from "@/components/auth/sign-out";
 import { Brand } from "@/components/brand";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -228,19 +227,5 @@ export function Sidebar({ user, counts }: { user: SidebarUser; counts: NavCounts
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[244px] border-r border-border lg:block">
       <SidebarContent user={user} counts={counts} />
     </aside>
-  );
-}
-
-export function MobileSidebarTrigger({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <Button variant="ghost" size="icon-sm" className={className} asChild>
-      {children}
-    </Button>
   );
 }

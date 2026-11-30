@@ -92,15 +92,36 @@ export function CalendarWorkspace({
   applications: { id: string; title: string }[];
 }) {
   const router = useRouter();
-  const [items, setItems] = React.useState(events);
+  const [completedOverrides, setCompletedOverrides] = React.useState<Record<string, boolean>>({});
+  const [hiddenIds, setHiddenIds] = React.useState<string[]>([]);
   const [month, setMonth] = React.useState(() => startOfMonth(new Date()));
   const [selectedDay, setSelectedDay] = React.useState(() => new Date());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CalendarEventRow | null>(null);
   const [deleting, setDeleting] = React.useState<CalendarEventRow | null>(null);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
+  const [nowTick, setNowTick] = React.useState(() => new Date());
 
-  React.useEffect(() => setItems(events), [events]);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const defaultStart = React.useMemo(() => {
+    const date = new Date(selectedDay);
+    date.setHours(9, 0, 0, 0);
+    return date;
+  }, [selectedDay]);
+
+  const items = React.useMemo(
+    () =>
+      events
+        .filter((event) => !hiddenIds.includes(event.id))
+        .map((event) =>
+          event.id in completedOverrides ? { ...event, completed: completedOverrides[event.id] } : event,
+        ),
+    [completedOverrides, events, hiddenIds],
+  );
 
   const days = React.useMemo(() => {
     const start = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
@@ -122,24 +143,26 @@ export function CalendarWorkspace({
 
   const selectedEvents = byDay.get(dayKey(selectedDay)) ?? [];
   const upcoming = React.useMemo(() => {
-    const now = new Date();
     return items
-      .filter((event) => !event.completed && asDate(event.startAt) >= now)
+      .filter((event) => !event.completed && asDate(event.startAt) >= nowTick)
       .sort((a, b) => asDate(a.startAt).getTime() - asDate(b.startAt).getTime())
       .slice(0, 6);
-  }, [items]);
+  }, [items, nowTick]);
 
   async function toggleComplete(record: CalendarEventRow) {
     setUpdatingId(record.id);
-    const previous = items;
     const nextCompleted = !record.completed;
-    setItems((rows) => rows.map((row) => (row.id === record.id ? { ...row, completed: nextCompleted } : row)));
+    setCompletedOverrides((current) => ({ ...current, [record.id]: nextCompleted }));
     try {
       await patchJson(`/api/events/${record.id}`, { completed: nextCompleted });
       toast.success(nextCompleted ? "Event completed" : "Event reopened");
       router.refresh();
     } catch (error) {
-      setItems(previous);
+      setCompletedOverrides((current) => {
+        const next = { ...current };
+        delete next[record.id];
+        return next;
+      });
       toast.error(error instanceof Error ? error.message : "Could not update event");
     } finally {
       setUpdatingId(null);
@@ -151,7 +174,7 @@ export function CalendarWorkspace({
     try {
       await deleteJson(`/api/events/${deleting.id}`);
       toast.success("Event deleted");
-      setItems((rows) => rows.filter((row) => row.id !== deleting.id));
+      setHiddenIds((ids) => (ids.includes(deleting.id) ? ids : [...ids, deleting.id]));
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete event");
@@ -159,7 +182,7 @@ export function CalendarWorkspace({
     }
   }
 
-  function EventCard({ record, compact = false }: { record: CalendarEventRow; compact?: boolean }) {
+  function renderEventCard(record: CalendarEventRow, compact = false) {
     return (
       <div
         className={cn(
@@ -351,7 +374,7 @@ export function CalendarWorkspace({
               ) : (
                 selectedEvents.map((record) => (
                   <div key={record.id} className="rounded-lg border border-border bg-surface-muted/30 p-2.5">
-                    <EventCard record={record} />
+                    {renderEventCard(record)}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-5">
                       <Badge variant={EVENT_TYPE_VARIANTS[record.type]}>{EVENT_TYPE_LABELS[record.type]}</Badge>
                       {record.company && (
@@ -411,6 +434,7 @@ export function CalendarWorkspace({
         contacts={contacts}
         applications={applications}
         event={editing}
+        defaultStart={defaultStart}
       />
       <ConfirmDialog
         open={Boolean(deleting)}

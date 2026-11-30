@@ -233,7 +233,14 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
             </span>
             <span className="shrink-0">{uploadState.progress}%</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-muted">
+          <div
+            className="h-1.5 overflow-hidden rounded-full bg-surface-muted"
+            role="progressbar"
+            aria-label={`Uploading ${uploadState.fileName}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={uploadState.progress}
+          >
             <div
               className="h-full rounded-full bg-brand transition-all"
               style={{ width: `${uploadState.progress}%` }}
@@ -315,7 +322,14 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
                   aria-label={`Download ${resume.name}`}
                   title={`Download ${resume.name}`}
                 >
-                  <a href={resume.fileUrl} download={sanitizeResumeFileName(resume.fileName)}>
+                  <a
+                    href={resume.fileUrl}
+                    target={/^https?:\/\//i.test(resume.fileUrl) ? "_blank" : undefined}
+                    rel={/^https?:\/\//i.test(resume.fileUrl) ? "noopener noreferrer" : undefined}
+                    download={
+                      /^https?:\/\//i.test(resume.fileUrl) ? undefined : sanitizeResumeFileName(resume.fileName)
+                    }
+                  >
                     <Download className="h-3.5 w-3.5" />
                   </a>
                 </Button>

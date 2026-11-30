@@ -1,11 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { MAX_DRAFT_BYTES } from "@/lib/draft-limits";
 import { prisma } from "@/lib/prisma";
 import { getSessionUserId } from "@/lib/session";
 
 const MAX_KEY_LENGTH = 200;
-const MAX_DRAFT_LENGTH = 100_000;
 
 const keySchema = z
   .string()
@@ -15,7 +15,7 @@ const keySchema = z
   .regex(/^[A-Za-z0-9._:/-]+$/, "Invalid draft key");
 
 const putSchema = z.object({
-  key: keySchema,
+  key: keySchema.optional(),
   data: z.unknown().refine((value) => value !== undefined, "Draft data is required"),
 });
 
@@ -32,7 +32,7 @@ function badRequest(message: string) {
 function toJsonValue(data: unknown): Prisma.InputJsonValue | null {
   try {
     const serialized = JSON.stringify(data);
-    if (serialized === undefined || serialized.length > MAX_DRAFT_LENGTH) return null;
+    if (serialized === undefined || Buffer.byteLength(serialized, "utf8") > MAX_DRAFT_BYTES) return null;
     return JSON.parse(serialized) as Prisma.InputJsonValue;
   } catch {
     return null;
@@ -71,6 +71,10 @@ export async function PUT(request: Request) {
   const userId = await getSessionUserId();
   if (!userId) return unauthorized();
 
+  // The query key is canonical for every method; a body key must agree with it.
+  const queryKey = readKey(request);
+  if (!queryKey) return badRequest("A valid draft key is required");
+
   let body: unknown;
   try {
     body = await request.json();
@@ -79,14 +83,17 @@ export async function PUT(request: Request) {
   }
 
   const parsed = putSchema.safeParse(body);
-  if (!parsed.success) return badRequest("A valid draft key and data are required");
+  if (!parsed.success) return badRequest("Draft data is required");
+  if (parsed.data.key !== undefined && parsed.data.key !== queryKey) {
+    return badRequest("Draft key does not match the request URL");
+  }
 
   const data = toJsonValue(parsed.data.data);
   if (data === null) return badRequest("Draft is too large or not JSON serializable");
 
   const draft = await prisma.userDraft.upsert({
-    where: { userId_key: { userId, key: parsed.data.key } },
-    create: { userId, key: parsed.data.key, data },
+    where: { userId_key: { userId, key: queryKey } },
+    create: { userId, key: queryKey, data },
     update: { data },
     select: { updatedAt: true },
   });

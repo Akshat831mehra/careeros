@@ -9,12 +9,12 @@ import {
   CalendarClock,
   ListChecks,
   Mail,
-  Phone,
   Send,
   StickyNote,
 } from "lucide-react";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import { PageHeader } from "@/components/modules/page-header";
 import { ContactDetailActions } from "@/components/contacts/contact-detail-actions";
 import { Badge } from "@/components/ui/badge";
@@ -102,6 +102,7 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
   const openTasks = tasks.filter((task) => task.status !== "COMPLETED");
   const upcomingEvents = events.filter((event) => !event.completed && event.startAt >= new Date());
   const replied = outreach.filter((record) => record.status === "REPLIED").length;
+  const linkedinUrl = safeExternalHttpUrl(contact.linkedinUrl);
 
   return (
     <div className="animate-fade-in">
@@ -159,8 +160,8 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
               <DetailRow
                 label="LinkedIn"
                 value={
-                  contact.linkedinUrl ? (
-                    <a href={contact.linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
+                  linkedinUrl ? (
+                    <a href={linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
                       <LinkedinIcon className="h-3 w-3" /> View profile
                     </a>
                   ) : (

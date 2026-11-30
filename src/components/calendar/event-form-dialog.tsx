@@ -85,6 +85,7 @@ export function EventFormDialog({
   defaultCompanyId,
   defaultContactId,
   defaultApplicationId,
+  defaultStart,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -95,6 +96,7 @@ export function EventFormDialog({
   defaultCompanyId?: string;
   defaultContactId?: string;
   defaultApplicationId?: string;
+  defaultStart?: Date | string;
 }) {
   const router = useRouter();
   const [pending, setPending] = React.useState(false);
@@ -183,7 +185,12 @@ export function EventFormDialog({
                 </Select>
               </Field>
               <Field label="Starts at">
-                <Input name="startAt" type="datetime-local" defaultValue={toDateTimeInput(event?.startAt) || defaultDateTime()} required />
+                <Input
+                  name="startAt"
+                  type="datetime-local"
+                  defaultValue={toDateTimeInput(event?.startAt) || toDateTimeInput(defaultStart) || defaultDateTime()}
+                  required
+                />
               </Field>
               <Field label="Ends at">
                 <Input name="endAt" type="datetime-local" defaultValue={toDateTimeInput(event?.endAt)} />

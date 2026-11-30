@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { ActivityType, OutreachStatus } from "@prisma/client";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
+import { validateRelatedConsistency } from "@/lib/relation-consistency";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError, outreachCreateSchema } from "@/lib/validations";
+import { outreachCreateSchema } from "@/lib/validations";
 
 export async function POST(request: Request) {
   const userId = await getSessionUserId();
@@ -28,44 +30,50 @@ export async function POST(request: Request) {
       applicationId = application.id;
     }
 
+    const relationError = await validateRelatedConsistency(userId, {
+      companyId: company.id,
+      contactId: contact.id,
+      applicationId,
+    });
+    if (relationError) return NextResponse.json({ error: relationError }, { status: 400 });
+
     const sentAt = data.sentAt ? new Date(data.sentAt) : data.status === OutreachStatus.SENT ? new Date() : null;
 
-    const outreach = await prisma.outreach.create({
-      data: {
-        userId,
-        contactId: contact.id,
-        companyId: company.id,
-        applicationId,
-        channel: data.channel,
-        subject: data.subject,
-        message: data.message,
-        sentAt,
-        status: data.status,
-        responseStatus: data.responseStatus,
-        nextFollowUp: data.nextFollowUp ? new Date(data.nextFollowUp) : null,
-        notes: data.notes,
-      },
-    });
-
-    await prisma.activityLog.create({
-      data: {
-        userId,
-        type: sentAt ? ActivityType.OUTREACH_SENT : ActivityType.STATUS_UPDATED,
-        title: `${data.channel.replaceAll("_", " ").toLowerCase()} to ${contact.fullName}`,
-        description: data.subject ?? undefined,
-        contactId: contact.id,
-        companyId: company.id,
-        applicationId,
-        outreachId: outreach.id,
-        metadata: { status: data.status },
-      },
+    const outreach = await prisma.$transaction(async (tx) => {
+      const created = await tx.outreach.create({
+        data: {
+          userId,
+          contactId: contact.id,
+          companyId: company.id,
+          applicationId,
+          channel: data.channel,
+          subject: data.subject,
+          message: data.message,
+          sentAt,
+          status: data.status,
+          responseStatus: data.responseStatus,
+          nextFollowUp: data.nextFollowUp ? new Date(data.nextFollowUp) : null,
+          notes: data.notes,
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          userId,
+          type: sentAt ? ActivityType.OUTREACH_SENT : ActivityType.STATUS_UPDATED,
+          title: `${data.channel.replaceAll("_", " ").toLowerCase()} to ${contact.fullName}`,
+          description: data.subject ?? undefined,
+          contactId: contact.id,
+          companyId: company.id,
+          applicationId,
+          outreachId: created.id,
+          metadata: { status: data.status },
+        },
+      });
+      return created;
     });
 
     return NextResponse.json({ outreach }, { status: 201 });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not log outreach. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Create outreach failed", error, "Could not log outreach. Please try again.");
   }
 }

@@ -4,6 +4,7 @@ import * as React from "react";
 import { format } from "date-fns";
 import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
+import { ApplicationVerificationStatus, type JobSource } from "@prisma/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +27,12 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { PersistentForm } from "@/components/forms/persistent-form";
 import { patchJson, postJson } from "@/lib/client-api";
-import { APPLICATION_STATUS_OPTIONS, WORK_MODE_OPTIONS } from "@/lib/constants";
+import {
+  APPLICATION_STATUS_OPTIONS,
+  APPLICATION_VERIFICATION_STATUS_OPTIONS,
+  JOB_SOURCE_OPTIONS,
+  WORK_MODE_OPTIONS,
+} from "@/lib/constants";
 
 export type ApplicationFormValues = {
   id?: string;
@@ -40,9 +46,13 @@ export type ApplicationFormValues = {
   employmentType?: string | null;
   salaryRange?: string | null;
   dateApplied?: Date | string | null;
+  emailReceivedAt?: Date | string | null;
+  externalJobId?: string | null;
+  portal?: JobSource | null;
   resumeId?: string | null;
   referralSource?: string | null;
-  status?: "INTERESTED" | "PREPARING" | "APPLIED" | "HR_CONTACTED" | "RECRUITER_SCREENING" | "TECHNICAL_INTERVIEW" | "MANAGERIAL_INTERVIEW" | "FINAL_INTERVIEW" | "OFFER_RECEIVED" | "REJECTED" | "WITHDRAWN";
+  status?: "INTERESTED" | "OPENED" | "PREPARING" | "APPLIED" | "HR_CONTACTED" | "RECRUITER_SCREENING" | "TECHNICAL_INTERVIEW" | "MANAGERIAL_INTERVIEW" | "FINAL_INTERVIEW" | "OFFER_RECEIVED" | "REJECTED" | "WITHDRAWN";
+  verificationStatus?: ApplicationVerificationStatus;
   nextFollowUp?: Date | string | null;
   notes?: string | null;
 };
@@ -111,8 +121,15 @@ export function ApplicationFormDialog({
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [companyId, setCompanyId] = React.useState(application?.companyId ?? defaultCompanyId ?? "");
+  const [portal, setPortal] = React.useState(application?.portal ?? "none");
   const [resumeId, setResumeId] = React.useState(application?.resumeId ?? "none");
   const isEdit = Boolean(application?.id);
+  const verificationStatus =
+    application?.verificationStatus ??
+    (application?.status === "APPLIED"
+      ? ApplicationVerificationStatus.USER_CONFIRMED
+      : ApplicationVerificationStatus.UNVERIFIED);
+  const systemVerified = verificationStatus === ApplicationVerificationStatus.EMAIL_VERIFIED;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,8 +137,13 @@ export function ApplicationFormDialog({
     setError(null);
     const fd = new FormData(event.currentTarget);
 
+    const formValue = (name: string, fallback: string) => {
+      const value = fd.get(name);
+      return typeof value === "string" && value ? value : fallback;
+    };
+
     const payload = {
-      companyId: companyId || "",
+      companyId: formValue("companyId", companyId) || "",
       title: fd.get("title"),
       description: fd.get("description"),
       postingUrl: fd.get("postingUrl"),
@@ -131,9 +153,18 @@ export function ApplicationFormDialog({
       employmentType: fd.get("employmentType") || "Full-time",
       salaryRange: fd.get("salaryRange"),
       dateApplied: toIso(fd.get("dateApplied")),
-      resumeId: resumeId === "none" ? null : resumeId,
+      externalJobId: fd.get("externalJobId"),
+      portal: (() => {
+        const value = formValue("portal", portal);
+        return value === "none" ? null : value;
+      })(),
+      resumeId: (() => {
+        const value = formValue("resumeId", resumeId);
+        return value === "none" ? null : value;
+      })(),
       referralSource: fd.get("referralSource"),
       status: fd.get("status"),
+      ...(systemVerified ? {} : { verificationStatus: fd.get("verificationStatus") }),
       nextFollowUp: toIso(fd.get("nextFollowUp")),
       notes: fd.get("notes"),
     };
@@ -198,6 +229,50 @@ export function ApplicationFormDialog({
                   </SelectContent>
                 </Select>
               </Field>
+              <Field label="Portal">
+                <Select name="portal" value={portal} onValueChange={setPortal}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="No portal" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No portal</SelectItem>
+                    {JOB_SOURCE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Verification" hint="Email-verified status is managed automatically by Gmail detection.">
+                {systemVerified ? (
+                  <Select name="verificationStatus" value={verificationStatus} disabled>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ApplicationVerificationStatus.EMAIL_VERIFIED}>
+                        Email verified
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select name="verificationStatus" defaultValue={verificationStatus}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {APPLICATION_VERIFICATION_STATUS_OPTIONS.filter(
+                        (option) => option.value !== ApplicationVerificationStatus.EMAIL_VERIFIED,
+                      ).map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
               <Field label="Job posting URL">
                 <Input name="postingUrl" type="url" defaultValue={application?.postingUrl ?? ""} placeholder="https://…" />
               </Field>
@@ -229,6 +304,9 @@ export function ApplicationFormDialog({
               </Field>
               <Field label="Date applied">
                 <Input name="dateApplied" type="date" defaultValue={toDateInput(application?.dateApplied)} />
+              </Field>
+              <Field label="External job ID">
+                <Input name="externalJobId" defaultValue={application?.externalJobId ?? ""} placeholder="Portal listing ID" />
               </Field>
               <Field label="Next follow-up">
                 <Input name="nextFollowUp" type="datetime-local" defaultValue={toDateTimeInput(application?.nextFollowUp)} />

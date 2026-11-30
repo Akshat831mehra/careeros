@@ -132,9 +132,18 @@ export function QuickAddDialog({
   const [followUpCompanyId, setFollowUpCompanyId] = React.useState<string>(defaultCompanyId ?? "none");
   const [followUpContactId, setFollowUpContactId] = React.useState<string>(defaultContactId ?? "none");
 
+  const resetLocalState = React.useCallback(() => {
+    setContactCompanyId(defaultCompanyId ?? "all");
+    setApplicationCompanyId(defaultCompanyId ?? "");
+    setFollowUpCompanyId(defaultCompanyId ?? "none");
+    setFollowUpContactId(defaultContactId ?? "none");
+    setError(null);
+  }, [defaultCompanyId, defaultContactId]);
+
   const finish = (message: string) => {
     toast.success(message);
     router.refresh();
+    resetLocalState();
     onOpenChange(false);
   };
 
@@ -260,10 +269,14 @@ export function QuickAddDialog({
           <DialogDescription>Capture something now. You can add more detail later.</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={tab} onValueChange={(value) => {
-              setError(null);
-              onTabChange(value as QuickAddTab);
-            }} className="gap-0">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            resetLocalState();
+            onTabChange(value as QuickAddTab);
+          }}
+          className="gap-0"
+        >
           <div className="border-b border-border px-5 pt-4">
             <TabsList className="grid w-full grid-cols-4 bg-transparent p-0">
               {TABS.map((item) => (
@@ -332,7 +345,10 @@ export function QuickAddDialog({
             </TabsContent>
 
             <TabsContent value="application" className="mt-0">
-              <PersistentForm draftKey="quick-add:application" onSubmit={createApplication}>
+              <PersistentForm
+                draftKey={`quick-add:application:${defaultCompanyId ?? "none"}`}
+                onSubmit={createApplication}
+              >
                 <div className="space-y-4 p-5">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Company" required>
@@ -413,7 +429,10 @@ export function QuickAddDialog({
             </TabsContent>
 
             <TabsContent value="contact" className="mt-0">
-              <PersistentForm draftKey="quick-add:contact" onSubmit={createContact}>
+              <PersistentForm
+                draftKey={`quick-add:contact:${defaultCompanyId ?? "all"}`}
+                onSubmit={createContact}
+              >
                 <div className="space-y-4 p-5">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Full name" required>
@@ -495,7 +514,10 @@ export function QuickAddDialog({
             </TabsContent>
 
             <TabsContent value="follow-up" className="mt-0">
-              <PersistentForm draftKey="quick-add:follow-up" onSubmit={createFollowUp}>
+              <PersistentForm
+                draftKey={`quick-add:follow-up:${defaultCompanyId ?? "none"}:${defaultContactId ?? "none"}`}
+                onSubmit={createFollowUp}
+              >
                 <div className="space-y-4 p-5">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Title" required className="sm:col-span-2">

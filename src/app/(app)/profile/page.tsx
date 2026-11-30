@@ -11,6 +11,7 @@ import { ResumeManager } from "@/components/profile/resume-manager";
 import { GithubIcon, LinkedinIcon } from "@/components/icons";
 import { WORK_MODE_LABELS } from "@/lib/constants";
 import { initials } from "@/lib/utils";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 
 // This route reads the user session on every request; allow it to block navigation.
 export const instant = false;
@@ -69,6 +70,9 @@ export default async function ProfilePage() {
     }),
   ]);
 
+  const linkedinUrl = safeExternalHttpUrl(profile?.linkedinUrl);
+  const githubUrl = safeExternalHttpUrl(profile?.githubUrl);
+
   return (
     <div className="animate-fade-in space-y-5">
       <PageHeader
@@ -126,17 +130,17 @@ export default async function ProfilePage() {
           </div>
 
           <div className="flex flex-wrap gap-2 sm:justify-end">
-            {profile?.linkedinUrl && (
+            {linkedinUrl && (
               <Button variant="secondary" size="sm" asChild>
-                <a href={profile.linkedinUrl} target="_blank" rel="noreferrer">
+                <a href={linkedinUrl} target="_blank" rel="noreferrer">
                   <LinkedinIcon className="h-3.5 w-3.5" />
                   LinkedIn
                 </a>
               </Button>
             )}
-            {profile?.githubUrl && (
+            {githubUrl && (
               <Button variant="secondary" size="sm" asChild>
-                <a href={profile.githubUrl} target="_blank" rel="noreferrer">
+                <a href={githubUrl} target="_blank" rel="noreferrer">
                   <GithubIcon className="h-3.5 w-3.5" />
                   GitHub
                 </a>
@@ -171,28 +175,28 @@ export default async function ProfilePage() {
               )}
             </Detail>
             <Detail label="LinkedIn">
-              {profile?.linkedinUrl ? (
+              {linkedinUrl ? (
                 <a
-                  href={profile.linkedinUrl}
+                  href={linkedinUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="break-all text-brand transition-colors hover:text-brand-hover"
                 >
-                  {profile.linkedinUrl}
+                  {linkedinUrl}
                 </a>
               ) : (
                 <span className="text-muted">Not added</span>
               )}
             </Detail>
             <Detail label="GitHub">
-              {profile?.githubUrl ? (
+              {githubUrl ? (
                 <a
-                  href={profile.githubUrl}
+                  href={githubUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="break-all text-brand transition-colors hover:text-brand-hover"
                 >
-                  {profile.githubUrl}
+                  {githubUrl}
                 </a>
               ) : (
                 <span className="text-muted">Not added</span>

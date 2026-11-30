@@ -17,9 +17,12 @@ export default async function LoginPage() {
   const user = await getCurrentUser().catch(() => null);
   if (user) redirect("/");
 
+  const demoEnabled =
+    process.env.ENABLE_DEMO_LOGIN === "true" && Boolean(process.env.DEMO_EMAIL);
+
   return (
     <AuthShell>
-      <LoginForm />
+      <LoginForm demoEnabled={demoEnabled} />
     </AuthShell>
   );
 }

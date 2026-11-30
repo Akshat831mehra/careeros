@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { ActivityType, OutreachStatus } from "@prisma/client";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
+import { validateRelatedConsistency } from "@/lib/relation-consistency";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError, outreachUpdateSchema } from "@/lib/validations";
+import { outreachUpdateSchema } from "@/lib/validations";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -22,6 +24,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         status: true,
         contactId: true,
         companyId: true,
+        applicationId: true,
         contact: { select: { fullName: true } },
       },
     });
@@ -42,6 +45,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       });
       if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
+
+    const relationError = await validateRelatedConsistency(userId, {
+      companyId: data.companyId !== undefined ? data.companyId : existing.companyId,
+      contactId: data.contactId !== undefined ? data.contactId : existing.contactId,
+      applicationId: data.applicationId !== undefined ? data.applicationId : existing.applicationId,
+    });
+    if (relationError) return NextResponse.json({ error: relationError }, { status: 400 });
 
     const becomesSent = data.status === OutreachStatus.SENT && existing.status !== OutreachStatus.SENT;
 
@@ -77,10 +87,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     return NextResponse.json({ outreach });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update outreach. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update outreach failed", error, "Could not update outreach. Please try again.");
   }
 }
 

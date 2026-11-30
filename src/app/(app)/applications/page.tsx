@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
-import { ApplicationStatus, Prisma, WorkMode } from "@prisma/client";
-import { BriefcaseBusiness, CalendarClock, CheckCircle2, Trophy } from "lucide-react";
+import {
+  ApplicationStatus,
+  Prisma,
+  WorkMode,
+  type ApplicationDetectionSource,
+  type ApplicationVerificationStatus,
+  type JobSource,
+} from "@prisma/client";
+import { BriefcaseBusiness, CalendarClock, CheckCircle2, ShieldAlert } from "lucide-react";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/modules/page-header";
@@ -9,15 +16,28 @@ import {
   ApplicationsWorkspace,
   type ApplicationRow,
 } from "@/components/applications/applications-workspace";
-import { ACTIVE_STATUSES } from "@/lib/dashboard";
-import { APPLICATION_STATUSES, WORK_MODES } from "@/lib/constants";
+import {
+  APPLICATION_DETECTION_SOURCES,
+  APPLICATION_STATUSES,
+  APPLICATION_VERIFICATION_STATUSES,
+  JOB_SOURCES,
+  WORK_MODES,
+} from "@/lib/constants";
 
 // This route reads the user session on every request; allow it to block navigation.
 export const instant = false;
 
 export const metadata: Metadata = { title: "Applications" };
 
-type SearchParams = Promise<{ q?: string; company?: string; status?: string; workMode?: string }>;
+type SearchParams = Promise<{
+  q?: string;
+  company?: string;
+  status?: string;
+  workMode?: string;
+  portal?: string;
+  detectionSource?: string;
+  verificationStatus?: string;
+}>;
 
 export default async function ApplicationsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser();
@@ -31,6 +51,13 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       ? { status: params.status as ApplicationStatus }
       : {}),
     ...(WORK_MODES.includes(params.workMode as WorkMode) ? { workMode: params.workMode as WorkMode } : {}),
+    ...(JOB_SOURCES.includes(params.portal as JobSource) ? { portal: params.portal as JobSource } : {}),
+    ...(APPLICATION_DETECTION_SOURCES.includes(params.detectionSource as ApplicationDetectionSource)
+      ? { detectionSource: params.detectionSource as ApplicationDetectionSource }
+      : {}),
+    ...(APPLICATION_VERIFICATION_STATUSES.includes(params.verificationStatus as ApplicationVerificationStatus)
+      ? { verificationStatus: params.verificationStatus as ApplicationVerificationStatus }
+      : {}),
     ...(query
       ? {
           OR: [
@@ -40,6 +67,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
             { salaryRange: { contains: query, mode: "insensitive" } },
             { referralSource: { contains: query, mode: "insensitive" } },
             { notes: { contains: query, mode: "insensitive" } },
+            { externalJobId: { contains: query, mode: "insensitive" } },
             { company: { name: { contains: query, mode: "insensitive" } } },
           ],
         }
@@ -55,7 +83,10 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       },
       orderBy: { updatedAt: "desc" },
     }),
-    prisma.application.findMany({ where: { userId: user.id }, select: { status: true } }),
+    prisma.application.findMany({
+      where: { userId: user.id },
+      select: { status: true, detectionSource: true, verificationStatus: true },
+    }),
     prisma.company.findMany({
       where: { userId: user.id },
       select: { id: true, name: true },
@@ -68,10 +99,16 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     }),
   ]);
 
+  const applied = allApplications.filter((application) => application.status === "APPLIED").length;
   const interviews = allApplications.filter((application) =>
     ["TECHNICAL_INTERVIEW", "MANAGERIAL_INTERVIEW", "FINAL_INTERVIEW"].includes(application.status),
   ).length;
-  const offers = allApplications.filter((application) => application.status === "OFFER_RECEIVED").length;
+  const needsReview = allApplications.filter(
+    (application) =>
+      application.verificationStatus === "PENDING_REVIEW" ||
+      ((application.detectionSource === "EMAIL_AUTO" || application.detectionSource === "EMAIL_CONFIRMED") &&
+        application.verificationStatus === "UNVERIFIED"),
+  ).length;
 
   return (
     <div className="animate-fade-in">
@@ -83,9 +120,9 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
 
       <section className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Applications" value={allApplications.length} sub="Tracked opportunities" icon={BriefcaseBusiness} tone="brand" />
-        <StatCard label="Active" value={allApplications.filter((app) => ACTIVE_STATUSES.includes(app.status)).length} sub="In progress" icon={CalendarClock} tone="blue" />
-        <StatCard label="Interviewing" value={interviews} sub="Across interview stages" icon={CheckCircle2} tone="amber" />
-        <StatCard label="Offers" value={offers} sub="Received so far" icon={Trophy} tone="green" />
+        <StatCard label="Applied" value={applied} sub="Confirmed submissions" icon={CheckCircle2} tone="blue" />
+        <StatCard label="Interviewing" value={interviews} sub="Across interview stages" icon={CalendarClock} tone="amber" />
+        <StatCard label="Needs review" value={needsReview} sub="Unverified detections" icon={ShieldAlert} tone="green" />
       </section>
 
       <ApplicationsWorkspace

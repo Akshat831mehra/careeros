@@ -16,7 +16,7 @@ export function AppearanceSettings() {
   const mounted = useMounted();
 
   return (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Color theme">
       {options.map((option) => {
         const active = mounted && theme === option.value;
         return (
@@ -24,6 +24,7 @@ export function AppearanceSettings() {
             key={option.value}
             type="button"
             onClick={() => setTheme(option.value)}
+            aria-pressed={active}
             className={cn(
               "relative flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors",
               active

@@ -1,5 +1,6 @@
 import {
   ApplicationStatus,
+  ApplicationVerificationStatus,
   CompanyStatus,
   ContactType,
   EventType,
@@ -22,9 +23,26 @@ const optionalText = z.preprocess(
   z.string().trim().nullable().optional(),
 );
 
+/** Bounded free text for high-volume ingest payloads (BUG-016). */
+function boundedOptionalText(max: number) {
+  return z.preprocess(
+    (value) => (value === null || (typeof value === "string" && value.trim() === "") ? null : value),
+    z.string().trim().max(max, `Must be ${max} characters or fewer`).nullable().optional(),
+  );
+}
+
+const httpUrl = z
+  .string()
+  .trim()
+  .url("Enter a valid URL")
+  .refine(
+    (value) => new URL(value).protocol === "http:" || new URL(value).protocol === "https:",
+    "Enter an http or https URL",
+  );
+
 const optionalUrl = z.preprocess(
   (value) => (value === null || (typeof value === "string" && value.trim() === "") ? null : value),
-  z.string().trim().url("Enter a valid URL").nullable().optional(),
+  httpUrl.nullable().optional(),
 );
 
 const optionalDate = z.preprocess(
@@ -35,6 +53,11 @@ const optionalDate = z.preprocess(
 const optionalEmail = z.preprocess(
   (value) => (value === null || (typeof value === "string" && value.trim() === "") ? null : value),
   z.string().trim().email("Enter a valid email").nullable().optional(),
+);
+
+const optionalPortal = z.preprocess(
+  (value) => (value === null || value === "" || value === "none" ? null : value),
+  z.nativeEnum(JobSource).nullable().optional(),
 );
 
 const companyFields = {
@@ -61,9 +84,13 @@ const applicationFields = {
   employmentType: z.string().trim().min(1).optional(),
   salaryRange: optionalText,
   dateApplied: optionalDate,
+  emailReceivedAt: optionalDate,
+  externalJobId: optionalText,
+  portal: optionalPortal,
   resumeId: optionalText,
   referralSource: optionalText,
   status: z.nativeEnum(ApplicationStatus),
+  verificationStatus: z.nativeEnum(ApplicationVerificationStatus).optional(),
   nextFollowUp: optionalDate,
   notes: optionalText,
 };
@@ -82,10 +109,15 @@ const contactFields = {
   notes: optionalText,
 };
 
+const eventStartAt = z
+  .string()
+  .datetime({ offset: true })
+  .or(z.string().datetime());
+
 const eventFields = {
   title: z.string().trim().min(2, "Event title is required").max(160),
   type: z.nativeEnum(EventType),
-  startAt: z.string().min(1, "Choose a date and time"),
+  startAt: eventStartAt,
   endAt: optionalDate,
   allDay: z.boolean(),
   companyId: optionalText,
@@ -131,6 +163,27 @@ const templateFields = {
 
 // Create schemas supply defaults; update schemas never do, so a partial patch
 // cannot silently reset fields the user did not touch.
+/** Shared event-window check used by schemas and partial PATCH validation. */
+export function eventWindowError(startAt: Date | null, endAt: Date | null) {
+  if (!startAt || Number.isNaN(startAt.getTime())) return "Choose a valid date and time";
+  if (endAt && (Number.isNaN(endAt.getTime()) || endAt.getTime() < startAt.getTime())) {
+    return "End time must be after the start time";
+  }
+  return null;
+}
+
+function hasValidEventWindow(data: { startAt?: string | null; endAt?: string | null }) {
+  if (!data.startAt || data.endAt === undefined) return true;
+  const startAt = new Date(data.startAt);
+  const endAt = data.endAt ? new Date(data.endAt) : null;
+  return eventWindowError(startAt, endAt) === null;
+}
+
+const EVENT_WINDOW_MESSAGE: { message: string; path: PropertyKey[] } = {
+  message: "End time must be after the start time",
+  path: ["endAt"],
+};
+
 export const companyCreateSchema = z.object({
   ...companyFields,
   priority: companyFields.priority.default(Priority.MEDIUM),
@@ -158,13 +211,15 @@ export const contactCreateSchema = z.object({
 });
 export const contactUpdateSchema = z.object(contactFields).partial();
 
-export const eventCreateSchema = z.object({
-  ...eventFields,
-  type: eventFields.type.default(EventType.HR_FOLLOW_UP),
-  allDay: eventFields.allDay.default(false),
-  completed: eventFields.completed.default(false),
-});
-export const eventUpdateSchema = z.object(eventFields).partial();
+export const eventCreateSchema = z
+  .object({
+    ...eventFields,
+    type: eventFields.type.default(EventType.HR_FOLLOW_UP),
+    allDay: eventFields.allDay.default(false),
+    completed: eventFields.completed.default(false),
+  })
+  .refine(hasValidEventWindow, EVENT_WINDOW_MESSAGE);
+export const eventUpdateSchema = z.object(eventFields).partial().refine(hasValidEventWindow, EVENT_WINDOW_MESSAGE);
 
 export const taskCreateSchema = z.object({
   ...taskFields,
@@ -245,27 +300,27 @@ export const savedSearchUpdateSchema = z
   );
 
 const capturedJobSchema = z.object({
-  externalId: optionalText,
-  url: z.string().trim().url("Captured job needs a valid URL"),
+  externalId: boundedOptionalText(200),
+  url: httpUrl,
   title: z.string().trim().min(2).max(160),
   company: z.string().trim().min(2).max(120),
   companyUrl: optionalUrl,
-  location: optionalText,
-  employmentType: optionalText,
+  location: boundedOptionalText(200),
+  employmentType: boundedOptionalText(100),
   experienceMin: z.number().int().min(0).max(50).nullable().optional(),
   experienceMax: z.number().int().min(0).max(50).nullable().optional(),
   postedAt: optionalDate,
   appliedAt: optionalDate,
-  description: optionalText,
-  salaryText: optionalText,
+  description: boundedOptionalText(50_000),
+  salaryText: boundedOptionalText(500),
 });
 
 export const jobIngestSchema = z.object({
   source: z.nativeEnum(JobSource),
   kind: z.nativeEnum(JobCaptureKind),
-  savedSearchId: optionalText,
-  searchQuery: optionalText,
-  searchLocation: optionalText,
+  savedSearchId: boundedOptionalText(200),
+  searchQuery: boundedOptionalText(200),
+  searchLocation: boundedOptionalText(200),
   jobs: z.array(capturedJobSchema).min(1, "No jobs were captured").max(100, "Capture at most 100 jobs at once"),
 });
 

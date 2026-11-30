@@ -147,9 +147,18 @@ export function OutreachWorkspace({
   const [sequenceOffsets, setSequenceOffsets] = React.useState("0,3,7");
   const [sendFirst, setSendFirst] = React.useState(true);
   const [sequencePending, setSequencePending] = React.useState(false);
+  const [recordItems, setRecordItems] = React.useState<OutreachRow[]>(records);
 
-  React.useEffect(() => setItems(records), [records]);
+  React.useEffect(() => setRecordItems(records), [records]);
   React.useEffect(() => setTemplateItems(templates), [templates]);
+
+  const items = React.useMemo(
+    () =>
+      recordItems
+        .filter((row) => !hiddenIds.includes(row.id))
+        .map((row) => (row.id in statusOverrides ? { ...row, status: statusOverrides[row.id] } : row)),
+    [recordItems, hiddenIds, statusOverrides],
+  );
 
   const sorted = React.useMemo(() => {
     const rows = [...items];
@@ -220,7 +229,7 @@ export function OutreachWorkspace({
         simulated?: boolean;
         error?: string | null;
       }>(`/api/outreach/${record.id}/send`, {});
-      setItems((rows) => rows.map((row) => (row.id === record.id ? result.outreach : row)));
+      setRecordItems((rows) => rows.map((row) => (row.id === record.id ? result.outreach : row)));
       if (result.error) toast.error(`Email provider error: ${result.error}`);
       else if (result.simulated) toast.success("Email simulated — saved to the local outbox");
       else toast.success("Email sent");
@@ -257,7 +266,7 @@ export function OutreachWorkspace({
         offsets,
         sendNow: sendFirst,
       });
-      setItems((rows) => [...result.outreach, ...rows.filter((row) => !result.outreach.some((item) => item.id === row.id))]);
+      setRecordItems((rows) => [...result.outreach, ...rows.filter((row) => !result.outreach.some((item) => item.id === row.id))]);
       toast.success(`${result.count} follow-up ${result.count === 1 ? "step" : "steps"} scheduled`);
       setSequenceTarget(null);
       router.refresh();
@@ -372,6 +381,10 @@ export function OutreachWorkspace({
         </DropdownMenuContent>
       </DropdownMenu>
     );
+  }
+
+  function renderRowActions(record: OutreachRow) {
+    return <RowActions record={record} />;
   }
 
   return (

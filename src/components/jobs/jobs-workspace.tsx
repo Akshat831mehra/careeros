@@ -44,6 +44,7 @@ import { MAX_JOB_TITLE_LENGTH } from "@/lib/job-title-utils";
 import { launchTrackedPortalUrl } from "@/lib/portal-launch-client";
 import { savedSearchLocations } from "@/lib/location-utils";
 import { deleteDraftByKey, useDraft } from "@/lib/use-draft";
+import type { JobMatchResult } from "@/lib/job-match";
 import {
   JOB_CAPTURE_KIND_LABELS,
   JOB_CAPTURE_KIND_VARIANTS,

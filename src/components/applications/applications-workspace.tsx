@@ -243,6 +243,7 @@ export function ApplicationsWorkspace({
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<KanbanColumnId | null>(null);
   const [movingId, setMovingId] = React.useState<string | null>(null);
+  const [movingIds, setMovingIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const selectAllRef = React.useRef<HTMLInputElement>(null);
@@ -326,6 +327,8 @@ export function ApplicationsWorkspace({
       setDirection(key === "updatedAt" || key === "dateApplied" || key === "nextFollowUp" ? "desc" : "asc");
     }
   }
+
+  const sortProps = { activeSort: sortKey, direction, onToggle: toggleSort };
 
   const changeStatus = React.useCallback(
     async (applicationId: string, status: ApplicationRow["status"]) => {
@@ -454,7 +457,8 @@ export function ApplicationsWorkspace({
     try {
       await deleteJson(`/api/applications/${deleting.id}`);
       toast.success(`${deleting.title} removed from your pipeline`);
-      setItems((rows) => rows.filter((row) => row.id !== deleting.id));
+      setHiddenIds((ids) => (ids.includes(deleting.id) ? ids : [...ids, deleting.id]));
+      setDeleting(null);
       setSelectedIds((current) => {
         const next = new Set(current);
         next.delete(deleting.id);
@@ -484,7 +488,7 @@ export function ApplicationsWorkspace({
     setBulkBusy(false);
     if (removed) {
       toast.success(`${removed} application${removed === 1 ? "" : "s"} deleted`);
-      setItems((rows) => rows.filter((row) => !ids.includes(row.id)));
+      setHiddenIds((current) => [...new Set([...current, ...ids])]);
       setSelectedIds(new Set());
       router.refresh();
     }
@@ -512,75 +516,15 @@ export function ApplicationsWorkspace({
     setBulkBusy(false);
     if (changed) {
       toast.success(`${changed} application${changed === 1 ? "" : "s"} moved to ${APPLICATION_STATUS_LABELS[status]}`);
-      setItems((rows) => rows.map((row) => (ids.includes(row.id) ? { ...row, status } : row)));
+      setOverrides((current) => {
+        const next = { ...current };
+        for (const id of ids) next[id] = { ...next[id], status };
+        return next;
+      });
       setSelectedIds(new Set());
       router.refresh();
     }
     if (failed) toast.error(`Could not update ${failed} of ${ids.length} applications`);
-  }
-
-  function SortHeader({ sort }: { sort: SortKey }) {
-    return (
-      <button
-        type="button"
-        onClick={() => toggleSort(sort)}
-        className={cn(
-          "inline-flex items-center gap-1 text-[9.5px] font-medium uppercase tracking-[0.08em] transition-colors hover:text-foreground",
-          sortKey === sort ? "text-foreground" : "text-muted",
-        )}
-      >
-        {SORT_LABELS[sort]}
-        {sortKey === sort && (direction === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
-      </button>
-    );
-  }
-
-  function RowActions({ application }: { application: ApplicationRow }) {
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${application.title}`}>
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-[340px] overflow-y-auto">
-          <DropdownMenuItem asChild>
-            <Link href={`/applications/${application.id}`}>View details</Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href={`/companies/${application.companyId}`}>Open company</Link>
-          </DropdownMenuItem>
-          {application.postingUrl && (
-            <DropdownMenuItem asChild>
-              <a href={application.postingUrl} target="_blank" rel="noreferrer">
-                Job posting
-                <ExternalLink className="ml-auto h-3 w-3" />
-              </a>
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Move to</DropdownMenuLabel>
-          {APPLICATION_STATUS_OPTIONS.map((option) => (
-            <DropdownMenuItem
-              key={option.value}
-              disabled={option.value === application.status || movingId === application.id}
-              onSelect={() => void changeStatus(application.id, option.value)}
-            >
-              {option.label}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => { setEditing(application); setFormOpen(true); }}>
-            <Pencil className="h-3 w-3" />
-            Edit application
-          </DropdownMenuItem>
-          <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(application)}>
-            <Trash2 className="h-3 w-3" />
-            Delete application
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
   }
 
   return (
@@ -670,12 +614,12 @@ export function ApplicationsWorkspace({
                         className={selectionCheckboxClass}
                       />
                     </th>
-                    <th className="px-5 py-3"><SortHeader sort="title" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="status" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="workMode" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="dateApplied" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="nextFollowUp" /></th>
+                    <th className="px-5 py-3"><SortHeader sort="title" {...sortProps} /></th>
+                    <th className="px-3 py-3"><SortHeader sort="company" {...sortProps} /></th>
+                    <th className="px-3 py-3"><SortHeader sort="status" {...sortProps} /></th>
+                    <th className="px-3 py-3"><SortHeader sort="workMode" {...sortProps} /></th>
+                    <th className="px-3 py-3"><SortHeader sort="dateApplied" {...sortProps} /></th>
+                    <th className="px-3 py-3"><SortHeader sort="nextFollowUp" {...sortProps} /></th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Activity</th>
                     <th className="px-3 py-3"><SortHeader sort="updatedAt" {...sortProps} /></th>
                     <th className="w-12 px-3 py-3" />

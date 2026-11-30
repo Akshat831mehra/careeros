@@ -1,7 +1,9 @@
 import {
+  BarChart3,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
+  Database,
   LayoutDashboard,
   ListChecks,
   Radar,
@@ -34,6 +36,7 @@ export const navGroups: NavGroup[] = [
       { label: "Applications", href: "/applications", icon: BriefcaseBusiness, countKey: "applications" },
       { label: "Contacts", href: "/contacts", icon: Users, countKey: "contacts" },
       { label: "Outreach", href: "/outreach", icon: Send },
+      { label: "Analytics", href: "/analytics", icon: BarChart3 },
     ],
   },
   {
@@ -52,6 +55,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { label: "My Profile", href: "/profile", icon: UserRound },
       { label: "Settings", href: "/settings", icon: Settings },
+      { label: "Data & Backup", href: "/data", icon: Database },
     ],
   },
 ];

@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDate } from "@/lib/utils";
 import { AppearanceSettings } from "./appearance-settings";
 import { AccountPhoneSettings } from "@/components/settings/account-phone-settings";
+import { ChangePassword } from "@/components/settings/change-password";
 
 // This route reads the user session on every request; allow it to block navigation.
 export const instant = false;
@@ -74,7 +75,7 @@ export default async function SettingsPage({
                   <p className="text-[9.5px] uppercase tracking-[0.06em] text-muted">Email</p>
                   <p className="truncate text-[11.5px] font-medium text-foreground">{user.email}</p>
                 </div>
-                <Badge variant="success">Verified</Badge>
+                <Badge variant="outline">Primary</Badge>
               </div>
               <AccountPhoneSettings phone={user.profile?.phone ?? ""} />
               <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-muted/50 px-3 py-3">
@@ -85,7 +86,10 @@ export default async function SettingsPage({
                   <p className="text-[9.5px] uppercase tracking-[0.06em] text-muted">Password</p>
                   <p className="text-[11.5px] font-medium text-foreground">Email & password</p>
                 </div>
-                <Badge variant="outline">Secure</Badge>
+                <div className="flex items-center gap-1">
+                  <Badge variant="outline">Secure</Badge>
+                  <ChangePassword />
+                </div>
               </div>
               <div className="flex items-center justify-between border-t border-border pt-3">
                 <div>

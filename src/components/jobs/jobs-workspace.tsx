@@ -18,6 +18,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -30,10 +31,16 @@ import { LocationAutocomplete } from "@/components/jobs/location-autocomplete";
 import { RoleAutocomplete } from "@/components/jobs/role-autocomplete";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { deleteJson, patchJson, postJson } from "@/lib/client-api";
-import { launchTrackedPortalUrl } from "@/lib/portal-launch-client";
-import { savedSearchLocations } from "@/lib/location-utils";
-import { deleteDraftByKey, useDraft } from "@/lib/use-draft";
+import type { JobMatchResult } from "@/lib/job-match";
 import {
   JOB_CAPTURE_KIND_LABELS,
   JOB_CAPTURE_KIND_VARIANTS,
@@ -149,16 +156,61 @@ function Field({
   );
 }
 
+function MatchBadge({ match, ready }: { match?: JobMatchResult; ready: boolean }) {
+  if (!ready) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Link href="/profile" className="inline-flex items-center gap-1 text-[10px] text-brand hover:underline">
+            <Sparkles className="h-3 w-3" /> Add skills to profile
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent>Add skills and preferences to your profile to see match scores.</TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  if (!match) return <Badge variant="outline">—</Badge>;
+
+  const variant =
+    match.score >= 75 ? "success" : match.score >= 50 ? "brand" : match.score >= 30 ? "warning" : "default";
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex cursor-help">
+          <Badge variant={variant}>{match.score}% match</Badge>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[260px] whitespace-normal">
+        <p className="mb-1 font-semibold">Why this score</p>
+        {match.matchedSkills.length > 0 && (
+          <p className="mb-1">Matched: {match.matchedSkills.slice(0, 4).join(", ")}</p>
+        )}
+        <ul className="list-disc space-y-0.5 pl-3">
+          {match.reasons.slice(0, 4).map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function JobsWorkspace({
   token,
   baseUrl,
   savedSearches,
   captures,
+  matches = {},
+  matchReady = false,
 }: {
   token: string;
   baseUrl: string;
   savedSearches: SavedSearchRow[];
   captures: CaptureRow[];
+  matches?: Record<string, JobMatchResult>;
+  matchReady?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = React.useState<SavedSearchRow | null>(null);
@@ -171,6 +223,16 @@ export function JobsWorkspace({
   const [formError, setFormError] = React.useState<string | null>(null);
   const [regenerating, setRegenerating] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [captureSort, setCaptureSort] = React.useState<"recent" | "match">("recent");
+
+  const sortedCaptures = React.useMemo(() => {
+    if (captureSort === "recent") return captures;
+    return [...captures].sort((a, b) => {
+      const scoreDifference = (matches[b.id]?.score ?? 0) - (matches[a.id]?.score ?? 0);
+      if (scoreDifference !== 0) return scoreDifference;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [captures, matches, captureSort]);
 
   const resultsBookmarklet = React.useMemo(
     () => buildBookmarklet({ token, apiBase: baseUrl, mode: "results" }),
@@ -651,11 +713,25 @@ export function JobsWorkspace({
 
       <Card>
         <CardHeader>
-          <div>
-            <CardTitle>Recent captures</CardTitle>
-            <p className="mt-1 text-[11px] text-muted">
-              Every captured job is added to Applications and Companies automatically.
-            </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle>Recent captures</CardTitle>
+              <p className="mt-1 text-[11px] text-muted">
+                Every captured job is added to Applications and Companies automatically.
+              </p>
+            </div>
+            <div className="w-full sm:w-40">
+              <Label className="mb-1.5 block">Sort captures</Label>
+              <Select value={captureSort} onValueChange={(value) => setCaptureSort(value as "recent" | "match")}>
+                <SelectTrigger className="h-8 text-[11px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="recent">Newest first</SelectItem>
+                  <SelectItem value="match">Best match</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="pt-4">
@@ -673,11 +749,12 @@ export function JobsWorkspace({
                       <th className="pb-2 font-medium">Portal</th>
                       <th className="pb-2 font-medium">Type</th>
                       <th className="pb-2 font-medium">Captured</th>
+                      <th className="pb-2 font-medium">Match</th>
                       <th className="pb-2 text-right font-medium">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {captures.map((capture) => (
+                    {sortedCaptures.map((capture) => (
                       <tr key={capture.id} className="border-b border-border/60 last:border-0">
                         <td className="py-2.5 pr-3">
                           <div className="flex items-center gap-2">
@@ -718,6 +795,9 @@ export function JobsWorkspace({
                         </td>
                         <td className="py-2.5 pr-3 text-[10px] text-muted">
                           {formatDistanceToNow(new Date(capture.createdAt), { addSuffix: true })}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <MatchBadge match={matches[capture.id]} ready={matchReady} />
                         </td>
                         <td className="py-2.5">
                           <div className="flex items-center justify-end gap-1">
@@ -770,7 +850,7 @@ export function JobsWorkspace({
               </div>
 
               <div className="space-y-2 md:hidden">
-                {captures.map((capture) => (
+                {sortedCaptures.map((capture) => (
                   <div key={capture.id} className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2.5">
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
@@ -800,6 +880,7 @@ export function JobsWorkspace({
                       <Badge variant={JOB_CAPTURE_STATUS_VARIANTS[capture.status]}>
                         {JOB_CAPTURE_STATUS_LABELS[capture.status]}
                       </Badge>
+                      <MatchBadge match={matches[capture.id]} ready={matchReady} />
                       <span className="ml-auto text-[10px] text-muted">
                         {formatDistanceToNow(new Date(capture.createdAt), { addSuffix: true })}
                       </span>

@@ -25,10 +25,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BulkActionsBar } from "@/components/modules/bulk-actions-bar";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import { CompanyFormDialog, type CompanyFormValues } from "@/components/companies/company-form-dialog";
-import { deleteJson } from "@/lib/client-api";
-import { safeExternalHttpUrl } from "@/lib/safe-external-url";
+import { deleteJson, patchJson } from "@/lib/client-api";
 import {
   COMPANY_STATUS_LABELS,
   COMPANY_STATUS_OPTIONS,
@@ -68,6 +68,9 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CompanyRow | null>(null);
   const [deleting, setDeleting] = React.useState<CompanyRow | null>(null);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = React.useState(false);
+  const selectAllRef = React.useRef<HTMLInputElement>(null);
 
   const sorted = React.useMemo(() => {
     const rows = [...companies];
@@ -95,6 +98,38 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
     return rows;
   }, [companies, sortDirection, sortKey]);
 
+  const activeSelectedIds = React.useMemo(
+    () => [...selectedIds].filter((id) => companies.some((company) => company.id === id)),
+    [companies, selectedIds],
+  );
+  const allVisibleSelected = sorted.length > 0 && sorted.every((row) => selectedIds.has(row.id));
+  const someVisibleSelected = sorted.some((row) => selectedIds.has(row.id));
+
+  React.useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+  }, [allVisibleSelected, someVisibleSelected]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) sorted.forEach((row) => next.delete(row.id));
+      else sorted.forEach((row) => next.add(row.id));
+      return next;
+    });
+  }
+
+  const selectionCheckboxClass =
+    "h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border-strong bg-surface accent-brand";
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
     else {
@@ -118,6 +153,11 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
     try {
       await deleteJson(`/api/companies/${deleting.id}`);
       toast.success(`${deleting.name} removed from your list`);
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(deleting.id);
+        return next;
+      });
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete company");
@@ -125,7 +165,57 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
     }
   }
 
-  function renderSortHeader(sort: SortKey) {
+  async function handleBulkDelete() {
+    const ids = activeSelectedIds;
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let removed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await deleteJson(`/api/companies/${id}`);
+        removed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (removed) {
+      toast.success(`${removed} compan${removed === 1 ? "y" : "ies"} deleted`);
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) {
+      toast.error(`Could not delete ${failed} of ${ids.length} companies`);
+      throw new Error("Some deletions failed");
+    }
+  }
+
+  async function handleBulkStatus(value: string) {
+    const status = value as CompanyRow["status"];
+    const ids = activeSelectedIds.filter((id) => companies.find((company) => company.id === id)?.status !== status);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let changed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await patchJson(`/api/companies/${id}`, { status });
+        changed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (changed) {
+      toast.success(`${changed} compan${changed === 1 ? "y" : "ies"} moved to ${COMPANY_STATUS_LABELS[status].toLowerCase()}`);
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) toast.error(`Could not update ${failed} of ${ids.length} companies`);
+  }
+
+  function SortHeader({ sort }: { sort: SortKey }) {
     return (
       <button
         type="button"
@@ -178,10 +268,21 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
           {/* Desktop table */}
           <Card className="mt-4 hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] border-collapse text-left">
+              <table className="w-full min-w-[900px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
-                    <th className="px-5 py-3">{renderSortHeader("name")}</th>
+                    <th className="w-10 px-3 py-3">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label="Select all companies"
+                        className={selectionCheckboxClass}
+                      />
+                    </th>
+                    <th className="px-5 py-3"><SortHeader sort="name" /></th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Location</th>
                     <th className="px-3 py-3">{renderSortHeader("priority")}</th>
                     <th className="px-3 py-3">{renderSortHeader("status")}</th>
@@ -193,7 +294,23 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sorted.map((company) => (
-                    <tr key={company.id} className="group transition-colors hover:bg-surface-muted/50">
+                    <tr
+                      key={company.id}
+                      className={cn(
+                        "group transition-colors hover:bg-surface-muted/50",
+                        selectedIds.has(company.id) && "bg-brand-soft/40",
+                      )}
+                    >
+                      <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(company.id)}
+                          onChange={() => toggleSelected(company.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          aria-label={`Select ${company.name}`}
+                          className={selectionCheckboxClass}
+                        />
+                      </td>
                       <td className="px-5 py-3">
                         <Link href={`/companies/${company.id}`} className="flex items-center gap-3">
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-muted text-[10px] font-semibold text-muted-strong">
@@ -273,8 +390,16 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
           {/* Mobile cards */}
           <div className="mt-4 space-y-2 md:hidden">
             {sorted.map((company) => (
-              <Card key={company.id} className="p-3">
+              <Card key={company.id} className={cn("p-3", selectedIds.has(company.id) && "bg-brand-soft/40")}>
                 <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(company.id)}
+                    onChange={() => toggleSelected(company.id)}
+                    onClick={(event) => event.stopPropagation()}
+                    aria-label={`Select ${company.name}`}
+                    className={cn(selectionCheckboxClass, "mt-2.5")}
+                  />
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-muted text-[10px] font-semibold text-muted-strong">
                     {initials(company.name)}
                   </span>
@@ -323,6 +448,15 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
           </div>
         </>
       )}
+
+      <BulkActionsBar
+        count={activeSelectedIds.length}
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={handleBulkDelete}
+        onStatusChange={handleBulkStatus}
+        statusOptions={COMPANY_STATUS_OPTIONS}
+        busy={bulkBusy}
+      />
 
       <CompanyFormDialog
         key={`${formOpen ? "open" : "closed"}-${editing?.id ?? "new"}`}

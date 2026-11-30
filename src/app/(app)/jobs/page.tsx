@@ -5,6 +5,7 @@ import { getAppOrigin } from "@/lib/app-origin";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { ensureIntegrationToken } from "@/lib/job-radar";
+import { scoreJobMatch, type JobMatchResult } from "@/lib/job-match";
 import { PageHeader } from "@/components/modules/page-header";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { JobsWorkspace, type CaptureRow, type SavedSearchRow } from "@/components/jobs/jobs-workspace";
@@ -22,7 +23,7 @@ export default async function JobsPage() {
   const user = await requireUser();
   const baseUrl = await getAppOrigin();
 
-  const [token, savedSearches, captures] = await Promise.all([
+  const [token, savedSearches, captures, profile] = await Promise.all([
     ensureIntegrationToken(user.id),
     prisma.savedSearch.findMany({
       where: { userId: user.id },
@@ -34,6 +35,18 @@ export default async function JobsPage() {
       include: { application: { select: { id: true, status: true } } },
       orderBy: { createdAt: "desc" },
       take: 100,
+    }),
+    prisma.candidateProfile.findUnique({
+      where: { userId: user.id },
+      select: {
+        skills: true,
+        preferredRoles: true,
+        preferredLocations: true,
+        headline: true,
+        currentDesignation: true,
+        totalExperience: true,
+        workMode: true,
+      },
     }),
   ]);
 
@@ -68,6 +81,28 @@ export default async function JobsPage() {
     applicationId: capture.applicationId,
   }));
 
+  const matchReady = Boolean(
+    profile?.skills.length ||
+      profile?.preferredRoles.length ||
+      profile?.preferredLocations.length ||
+      profile?.headline ||
+      profile?.currentDesignation ||
+      profile?.totalExperience ||
+      profile?.workMode,
+  );
+  const matches: Record<string, JobMatchResult> = {};
+  if (profile) {
+    for (const capture of captures) {
+      matches[capture.id] = scoreJobMatch(profile, {
+        title: capture.title,
+        companyName: capture.companyName,
+        description: capture.description,
+        location: capture.location,
+        employmentType: capture.employmentType,
+      });
+    }
+  }
+
   const appliedCount = captureRows.filter((capture) => capture.kind === "APPLIED").length;
   const openedCount = captureRows.filter((capture) => capture.openCount > 0).length;
   const recentCutoff = sevenDaysAgoIso();
@@ -94,6 +129,8 @@ export default async function JobsPage() {
         baseUrl={baseUrl}
         savedSearches={searchRows}
         captures={captureRows}
+        matches={matches}
+        matchReady={matchReady}
       />
     </div>
   );

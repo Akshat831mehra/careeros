@@ -13,7 +13,7 @@ import {
   RESUME_MAX_FILE_SIZE,
   resumeTitleFromFileName,
   sanitizeResumeFileName,
-  validatePdfUpload,
+  validateResumeUpload,
 } from "@/lib/resume-utils";
 
 export type ResumeItem = {
@@ -100,10 +100,10 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
     const validFiles: File[] = [];
     for (const file of selected) {
       try {
-        validatePdfUpload(file);
+        validateResumeUpload(file);
         validFiles.push(file);
       } catch (caught) {
-        const message = caught instanceof Error ? caught.message : "Invalid PDF file.";
+        const message = caught instanceof Error ? caught.message : "Invalid resume file.";
         toast.error(`${file.name}: ${message}`);
       }
     }
@@ -193,7 +193,7 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
         <div>
           <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">Resume versions</h2>
           <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
-            Keep tailored PDF versions for different roles. One is used as your default wherever a resume is needed.
+            Keep tailored PDF or DOCX versions for different roles. One is used as your default wherever a resume is needed.
           </p>
         </div>
         <Button
@@ -212,7 +212,7 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         multiple
         className="hidden"
         onChange={(event) => {
@@ -264,7 +264,7 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
             </span>
             <p className="mt-2.5 text-[12.5px] font-medium text-foreground">No resume versions yet</p>
             <p className="mt-1 text-[11.5px] text-muted">
-              Add a PDF to start your tailored resume library. PDF only, up to{" "}
+              Add a PDF or DOCX to start your tailored resume library. Up to{" "}
               {Math.round(RESUME_MAX_FILE_SIZE / (1024 * 1024))} MB each.
             </p>
           </div>
@@ -354,7 +354,7 @@ export function ResumeManager({ resumes }: { resumes: ResumeItem[] }) {
         open={Boolean(deleting)}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={`Delete ${deleting?.name ?? "resume"}?`}
-        description="This removes the stored PDF and cannot be undone. Applications linked to this version will keep their title."
+        description="This removes the stored file and cannot be undone. Applications linked to this version will keep their title."
         onConfirm={() => handleDelete()}
       />
     </section>

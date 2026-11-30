@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/modules/page-header";
 import { ProfileEditButton } from "@/components/profile/profile-edit-button";
 import { ResumeManager } from "@/components/profile/resume-manager";
+import { ResumeParseDialog } from "@/components/profile/resume-parse-dialog";
 import { GithubIcon, LinkedinIcon } from "@/components/icons";
 import { WORK_MODE_LABELS } from "@/lib/constants";
 import { initials } from "@/lib/utils";
@@ -221,6 +222,24 @@ export default async function ProfilePage() {
           </dl>
         </Section>
       </div>
+
+      {resumes.length > 0 && (
+        <section className="mt-5 rounded-xl border border-brand/20 bg-brand-soft/20 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-[13px] font-semibold text-foreground">Extract details from a resume</h2>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+                We’ll read your PDF or DOCX and suggest profile fields. Nothing is applied until you approve it.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {resumes.map((resume) => (
+                <ResumeParseDialog key={resume.id} resumeId={resume.id} resumeName={resume.name} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <ResumeManager
         key={user.id}

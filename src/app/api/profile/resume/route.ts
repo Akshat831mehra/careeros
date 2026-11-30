@@ -10,13 +10,14 @@ import {
   storedResumePath,
 } from "@/lib/resume-storage";
 import {
-  hasPdfSignature,
+  hasResumeSignature,
+  mimeTypeForResumeKind,
   PDF_MIME_TYPE,
   resumeTitleFromFileName,
   ResumeUploadError,
   RESUME_MAX_FILE_SIZE,
   sanitizeResumeFileName,
-  validatePdfUpload,
+  validateResumeUpload,
 } from "@/lib/resume-utils";
 import { getSessionUserId } from "@/lib/session";
 
@@ -73,15 +74,20 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const value = formData.get("file");
     if (!value || typeof value === "string" || typeof (value as File).arrayBuffer !== "function") {
-      throw new ResumeUploadError("Choose a PDF file to upload.", 400);
+      throw new ResumeUploadError("Choose a PDF or DOCX file to upload.", 400);
     }
 
     const file = value as File;
-    validatePdfUpload(file);
+    const kind = validateResumeUpload(file);
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    if (!hasPdfSignature(buffer)) {
-      throw new ResumeUploadError("The file contents do not match a PDF file.", 400);
+    if (!hasResumeSignature(buffer, kind)) {
+      throw new ResumeUploadError(
+        kind === "pdf"
+          ? "The file contents do not match a PDF file."
+          : "The file contents do not match a DOCX file.",
+        400,
+      );
     }
 
     const nameValue = formData.get("name");
@@ -92,8 +98,8 @@ export async function POST(request: Request) {
 
     const storageDir = absoluteResumeStorageDir(userId);
     await mkdir(storageDir, { recursive: true, mode: 0o700 });
-    const storedName = `${randomUUID()}.pdf`;
-    const absolutePath = path.join(storageDir, storedName);
+    const storedName = `${randomUUID()}.${kind}`;
+    const absolutePath = path.join(/*turbopackIgnore: true*/ storageDir, storedName);
     await writeFile(absolutePath, buffer, { mode: 0o600, flag: "wx" });
     writtenPath = absolutePath;
 
@@ -105,7 +111,7 @@ export async function POST(request: Request) {
           fileName: sanitizeResumeFileName(file.name),
           fileUrl: "/api/profile/resume",
           fileSize: file.size,
-          mimeType: PDF_MIME_TYPE,
+          mimeType: mimeTypeForResumeKind(kind),
           storagePath: storedResumePath(userId, storedName),
           isDefault: false,
         },

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
 import { ApplicationVerificationStatus, type JobSource } from "@prisma/client";
 import { toast } from "sonner";
+import { JobTitleAutocomplete } from "@/components/autocomplete/job-title-autocomplete";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +28,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { PersistentForm } from "@/components/forms/persistent-form";
 import { patchJson, postJson } from "@/lib/client-api";
+import { MAX_JOB_TITLE_LENGTH } from "@/lib/job-title-utils";
 import {
   APPLICATION_STATUS_OPTIONS,
   APPLICATION_VERIFICATION_STATUS_OPTIONS,
@@ -199,7 +201,15 @@ export function ApplicationFormDialog({
           <div className="max-h-[68vh] space-y-4 overflow-y-auto p-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Job title" className="sm:col-span-2">
-                <Input name="title" defaultValue={application?.title ?? ""} placeholder="e.g. Senior Site Reliability Engineer" required autoFocus />
+                <JobTitleAutocomplete
+                  name="title"
+                  defaultValue={application?.title ?? ""}
+                  placeholder="e.g. Senior Site Reliability Engineer"
+                  maxLength={MAX_JOB_TITLE_LENGTH}
+                  required
+                  autoFocus
+                  aria-label="Job title"
+                />
               </Field>
               <Field label="Company" required>
                 <Select required name="companyId" value={companyId} onValueChange={setCompanyId}>

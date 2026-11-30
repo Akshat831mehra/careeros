@@ -1,23 +1,15 @@
 import { ApplicationDetectionProvider, BackgroundJobType, Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { apiRateLimitRule } from "@/lib/api-rate-limit";
 import { createCorrelationId, logInternalError } from "@/lib/errors";
 import { revokeGoogleTokens } from "@/lib/gmail";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit, getRequestIp, RATE_LIMIT_WINDOW_SHORT, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { enforceRateLimit, getRequestIp, tooManyRequests } from "@/lib/rate-limit";
 import { getSessionUserId } from "@/lib/session";
 
 export async function POST(request: Request) {
   const ip = await getRequestIp(request.headers);
-  const decision = await enforceRateLimit(
-    [
-      {
-        key: rateLimitKey("gmail-disconnect-ip", ip),
-        limit: 20,
-        windowMs: RATE_LIMIT_WINDOW_SHORT,
-      },
-    ],
-    true,
-  );
+  const decision = await enforceRateLimit([apiRateLimitRule("gmail-disconnect-ip", ip)], true);
   if (!decision.allowed) return tooManyRequests(decision);
 
   const userId = await getSessionUserId();

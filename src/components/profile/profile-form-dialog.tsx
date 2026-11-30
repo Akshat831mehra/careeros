@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { WorkMode } from "@prisma/client";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
+import { JobTitleAutocomplete } from "@/components/autocomplete/job-title-autocomplete";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -159,10 +160,11 @@ export function ProfileFormDialog({
             </Field>
 
             <Field label="Professional headline">
-              <Input
+              <JobTitleAutocomplete
                 name="headline"
                 defaultValue={profile?.headline ?? ""}
                 placeholder="DevOps Engineer · Cloud Infrastructure"
+                aria-label="Professional headline"
               />
             </Field>
 
@@ -174,10 +176,11 @@ export function ProfileFormDialog({
                 <Input name="totalExperience" defaultValue={profile?.totalExperience ?? ""} placeholder="5 years" />
               </Field>
               <Field label="Current role">
-                <Input
+                <JobTitleAutocomplete
                   name="currentDesignation"
                   defaultValue={profile?.currentDesignation ?? ""}
                   placeholder="Your current designation"
+                  aria-label="Current role"
                 />
               </Field>
               <Field label="Current company">
@@ -237,10 +240,12 @@ export function ProfileFormDialog({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Preferred roles" hint="Separate multiple roles with commas." className="sm:col-span-2">
-                <Input
+                <JobTitleAutocomplete
                   name="preferredRoles"
                   defaultValue={profile?.preferredRoles?.join(", ") ?? ""}
                   placeholder="DevOps Engineer, SRE, Platform Engineer"
+                  aria-label="Preferred roles"
+                  multiple
                 />
               </Field>
               <Field label="Preferred locations" hint="Separate multiple locations with commas." className="sm:col-span-2">

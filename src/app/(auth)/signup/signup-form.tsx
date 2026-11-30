@@ -1,16 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Sparkles, UserPlus } from "lucide-react";
 import { signupAction, type SignupState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ensureSingleSubmitGuard, type SingleSubmitGuard } from "@/lib/single-submit";
+import { useCooldown } from "@/lib/use-cooldown";
 
 export function SignupForm() {
   const [state, formAction, pending] = useActionState<SignupState, FormData>(signupAction, {});
   const [showPassword, setShowPassword] = useState(false);
+  const cooldown = useCooldown(state.retryAfter, state.error);
+  const guardRef = useRef<SingleSubmitGuard | null>(null);
+
+  useEffect(() => {
+    if (!pending) ensureSingleSubmitGuard(guardRef).end();
+  }, [pending]);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (pending || cooldown > 0 || !ensureSingleSubmitGuard(guardRef).begin()) {
+      event.preventDefault();
+    }
+  }
 
   return (
     <div className="w-full max-w-[360px]">
@@ -25,7 +39,7 @@ export function SignupForm() {
         </p>
       </div>
 
-      <form action={formAction} className="space-y-4">
+      <form action={formAction} onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="name">Your name</Label>
           <Input
@@ -90,18 +104,27 @@ export function SignupForm() {
         </div>
 
         {state.error && (
-          <div className="flex items-start gap-2 rounded-lg border border-danger/15 bg-danger-soft px-3 py-2.5 text-[12px] leading-relaxed text-danger animate-fade-in">
+          <div
+            role="alert"
+            aria-live="polite"
+            className="flex items-start gap-2 rounded-lg border border-danger/15 bg-danger-soft px-3 py-2.5 text-[12px] leading-relaxed text-danger animate-fade-in"
+          >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {state.error}
+            <span>
+              {state.error}
+              {cooldown > 0 ? ` (${cooldown}s)` : ""}
+            </span>
           </div>
         )}
 
-        <Button type="submit" className="h-10 w-full" disabled={pending}>
+        <Button type="submit" className="h-10 w-full" disabled={pending || cooldown > 0}>
           {pending ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Creating account…
             </>
+          ) : cooldown > 0 ? (
+            <>Try again in {cooldown}s</>
           ) : (
             <>
               <UserPlus className="h-3.5 w-3.5" />
@@ -119,7 +142,7 @@ export function SignupForm() {
       </p>
 
       <div className="mt-8 flex items-start gap-2 rounded-lg border border-border bg-surface-muted/60 px-3 py-2.5">
-        <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
+        <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
         <p className="text-[11px] leading-relaxed text-muted">
           Your companies, contacts, applications and Job Radar captures stay scoped to this account.
         </p>

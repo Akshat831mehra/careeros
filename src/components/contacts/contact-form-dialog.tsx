@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
+import { JobTitleAutocomplete } from "@/components/autocomplete/job-title-autocomplete";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -151,7 +152,12 @@ export function ContactFormDialog({
                 </Select>
               </Field>
               <Field label="Designation">
-                <Input name="designation" defaultValue={contact?.designation ?? ""} placeholder="Senior Technical Recruiter" />
+                <JobTitleAutocomplete
+                  name="designation"
+                  defaultValue={contact?.designation ?? ""}
+                  placeholder="Senior Technical Recruiter"
+                  aria-label="Designation"
+                />
               </Field>
               <Field label="Department">
                 <Input name="department" defaultValue={contact?.department ?? ""} placeholder="Talent" />

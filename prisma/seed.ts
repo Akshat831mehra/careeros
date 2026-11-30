@@ -16,8 +16,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { addDays, addHours, addMinutes, startOfDay, subDays, subHours } from "date-fns";
-import { jobTitleSeeds } from "../src/data/job-titles";
-import { normalizeJobTitle } from "../src/lib/job-title-utils";
+import { seedJobTitles } from "../src/lib/job-title-seed";
 
 const prisma = new PrismaClient();
 
@@ -84,6 +83,10 @@ async function main() {
     throw new Error("DEMO_EMAIL and DEMO_PASSWORD_HASH are required for the demo seed.");
   }
 
+  // The shared autocomplete vocabulary is safe to refresh even when the demo
+  // workspace already exists; npm run setup seeds it independently as well.
+  await seedJobTitles(prisma);
+
   const existingDemo = await prisma.user.findUnique({
     where: { email: demoEmail },
     select: { id: true },
@@ -125,24 +128,6 @@ async function main() {
       },
     },
   });
-
-  for (const role of jobTitleSeeds) {
-    const normalizedTitle = normalizeJobTitle(role.title);
-    await prisma.jobTitleSuggestion.upsert({
-      where: { normalizedTitle },
-      update: {
-        title: role.title,
-        category: role.category,
-        popularity: role.popularity,
-      },
-      create: {
-        title: role.title,
-        normalizedTitle,
-        category: role.category,
-        popularity: role.popularity,
-      },
-    });
-  }
 
   const resumeSeed = [
     { name: "DevOps Engineer Resume", fileName: "hitesh-singh-devops-2026.pdf" },

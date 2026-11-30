@@ -11,6 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
+import { JobTitleAutocomplete } from "@/components/autocomplete/job-title-autocomplete";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { PersistentForm } from "@/components/forms/persistent-form";
+import { MAX_JOB_TITLE_LENGTH } from "@/lib/job-title-utils";
 import type { QuickAddCompany, QuickAddContact } from "./quick-add-provider";
 
 export type QuickAddTab = "company" | "application" | "contact" | "follow-up";
@@ -371,7 +373,13 @@ export function QuickAddDialog({
                       </Select>
                     </Field>
                     <Field label="Job title" required>
-                      <Input name="title" placeholder="e.g. Senior SRE" required />
+                      <JobTitleAutocomplete
+                        name="title"
+                        placeholder="e.g. Senior SRE"
+                        maxLength={MAX_JOB_TITLE_LENGTH}
+                        required
+                        aria-label="Job title"
+                      />
                     </Field>
                     <Field label="Job posting URL">
                       <Input name="postingUrl" type="url" placeholder="https://…" />
@@ -454,7 +462,11 @@ export function QuickAddDialog({
                       </Select>
                     </Field>
                     <Field label="Designation">
-                      <Input name="designation" placeholder="Technical Recruiter" />
+                      <JobTitleAutocomplete
+                        name="designation"
+                        placeholder="Technical Recruiter"
+                        aria-label="Designation"
+                      />
                     </Field>
                     <Field label="Department">
                       <Input name="department" placeholder="Talent" />

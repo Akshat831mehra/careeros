@@ -43,7 +43,9 @@ Copy the required variable names into your own environment/secret manager; do no
 - Required: `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `TOKEN_ENCRYPTION_KEY`, `PUBSUB_VERIFICATION_TOKEN`.
 - Gmail: also set `GMAIL_STATE_SECRET` plus the Google OAuth/Pub/Sub variables documented in `docs/gmail-live-setup.md`.
 - Local PostgreSQL: set `POSTGRES_PASSWORD` before running `docker compose up`; the host port is bound to loopback by default.
+- `npm run setup` applies migrations and loads the curated job-title vocabulary used by role autocomplete. `npm run db:seed-job-titles` refreshes only that vocabulary without creating demo data.
 - Demo access is disabled unless `ENABLE_DEMO_LOGIN=true` and `DEMO_EMAIL` are set. The demo seed requires `CAREEROS_SEED_DEMO=true`, `DEMO_EMAIL`, and a bcrypt `DEMO_PASSWORD_HASH`; it never deletes existing records.
+- Rate limiting is shared through Postgres. If the app is behind a trusted proxy, set `TRUST_PROXY=true`, `TRUSTED_PROXY_CIDRS`, the correct `TRUST_PROXY_HOPS`, and preferably `RATE_LIMIT_KEY_SECRET`; alternatively set `TRUSTED_IP_HEADER` for an edge that overwrites it. See [`docs/rate-limiting.md`](./docs/rate-limiting.md).
 
 ## Database
 

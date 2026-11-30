@@ -11,9 +11,14 @@ import { getSessionUserId } from "@/lib/session";
 
 const MAX_QUERY_LENGTH = 120;
 const MAX_SUGGESTIONS = 8;
-const DB_SCAN_LIMIT = 80;
+// Rank before truncating: a small popularity-ordered scan used to hide valid
+// matches such as "QA Engineer" from single-character queries.
+const CANDIDATE_SCAN_LIMIT = 300;
 const CACHE_HEADERS = {
-  "Cache-Control": "private, max-age=300, stale-while-revalidate=1800",
+  // Suggestions can change as soon as a saved search records usage. The
+  // process-local cache below absorbs repeat keystrokes without serving stale
+  // empty results from the browser HTTP cache.
+  "Cache-Control": "private, no-store",
 };
 
 type RankedTitle = {
@@ -73,7 +78,7 @@ export async function GET(request: Request) {
       usageCount: true,
     },
     orderBy: [{ usageCount: "desc" }, { popularity: "desc" }, { title: "asc" }],
-    take: DB_SCAN_LIMIT,
+    take: CANDIDATE_SCAN_LIMIT,
   })) as RankedTitle[];
 
   const normalizedQuery = normalizeJobTitle(query);

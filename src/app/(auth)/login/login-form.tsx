@@ -1,18 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, Sparkles } from "lucide-react";
 import { demoLoginAction, loginAction, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ensureSingleSubmitGuard, type SingleSubmitGuard } from "@/lib/single-submit";
+import { useCooldown } from "@/lib/use-cooldown";
 
 export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
+  const [demoState, demoFormAction, demoPending] = useActionState<LoginState, FormData>(
+    demoLoginAction,
+    {},
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const cooldown = useCooldown(state.retryAfter, state.error);
+  const demoCooldown = useCooldown(demoState.retryAfter, demoState.error);
+
+  const guardRef = useRef<SingleSubmitGuard | null>(null);
+  const demoGuardRef = useRef<SingleSubmitGuard | null>(null);
+
+  useEffect(() => {
+    if (!pending) ensureSingleSubmitGuard(guardRef).end();
+  }, [pending]);
+
+  useEffect(() => {
+    if (!demoPending) ensureSingleSubmitGuard(demoGuardRef).end();
+  }, [demoPending]);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (pending || cooldown > 0 || !ensureSingleSubmitGuard(guardRef).begin()) {
+      event.preventDefault();
+    }
+  }
+
+  function onDemoSubmit(event: FormEvent<HTMLFormElement>) {
+    if (demoPending || demoCooldown > 0 || !ensureSingleSubmitGuard(demoGuardRef).begin()) {
+      event.preventDefault();
+    }
+  }
 
   return (
     <div className="w-full max-w-[360px]">
@@ -27,7 +58,7 @@ export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
         </p>
       </div>
 
-      <form action={formAction} className="space-y-4">
+      <form action={formAction} onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="email">Email address</Label>
           <Input
@@ -69,18 +100,27 @@ export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
         </div>
 
         {state.error && (
-          <div className="flex items-start gap-2 rounded-lg border border-danger/15 bg-danger-soft px-3 py-2.5 text-[12px] leading-relaxed text-danger animate-fade-in">
+          <div
+            role="alert"
+            aria-live="polite"
+            className="flex items-start gap-2 rounded-lg border border-danger/15 bg-danger-soft px-3 py-2.5 text-[12px] leading-relaxed text-danger animate-fade-in"
+          >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {state.error}
+            <span>
+              {state.error}
+              {cooldown > 0 ? ` (${cooldown}s)` : ""}
+            </span>
           </div>
         )}
 
-        <Button type="submit" className="h-10 w-full" disabled={pending}>
+        <Button type="submit" className="h-10 w-full" disabled={pending || cooldown > 0}>
           {pending ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Signing in…
             </>
+          ) : cooldown > 0 ? (
+            <>Try again in {cooldown}s</>
           ) : (
             <>
               Sign in
@@ -104,14 +144,29 @@ export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
       </div>
 
       {demoEnabled && (
-        <form action={demoLoginAction}>
-          <Button type="submit" variant="secondary" className="h-10 w-full justify-between px-3.5">
+        <form action={demoFormAction} onSubmit={onDemoSubmit}>
+          <Button
+            type="submit"
+            variant="secondary"
+            className="h-10 w-full justify-between px-3.5"
+            disabled={demoPending || demoCooldown > 0}
+          >
             <span className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-brand" />
-              Open the demo workspace
+              {demoPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-brand" />
+              )}
+              {demoCooldown > 0 ? `Try again in ${demoCooldown}s` : "Open the demo workspace"}
             </span>
-            <ArrowRight className="h-3.5 w-3.5 text-muted" />
+            {!demoPending && demoCooldown === 0 && <ArrowRight className="h-3.5 w-3.5 text-muted" />}
           </Button>
+          {demoState.error && (
+            <p role="alert" aria-live="polite" className="mt-2 text-[11px] leading-relaxed text-danger">
+              {demoState.error}
+              {demoCooldown > 0 ? ` (${demoCooldown}s)` : ""}
+            </p>
+          )}
         </form>
       )}
 

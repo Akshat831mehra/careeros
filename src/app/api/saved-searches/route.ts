@@ -2,24 +2,46 @@ import { NextResponse } from "next/server";
 import { recordJobTitleUsage } from "@/lib/job-title-store";
 import { normalizeCityNames } from "@/lib/location-utils";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/session";
+import { requireApiUser } from "@/lib/session";
 import {
   firstZodMessage,
   isZodError,
   savedSearchCreateSchema,
 } from "@/lib/validations";
 
-export async function GET() {
-  const user = await requireUser();
-  const savedSearches = await prisma.savedSearch.findMany({
+const DEFAULT_SAVED_SEARCH_LIMIT = 50;
+const MAX_SAVED_SEARCH_LIMIT = 100;
+
+export async function GET(request: Request) {
+  const user = await requireApiUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const params = new URL(request.url).searchParams;
+  const requested = Number(params.get("limit"));
+  const limit = Number.isFinite(requested) && requested > 0
+    ? Math.min(Math.trunc(requested), MAX_SAVED_SEARCH_LIMIT)
+    : DEFAULT_SAVED_SEARCH_LIMIT;
+  const cursor = params.get("cursor")?.trim() || null;
+
+  const rows = await prisma.savedSearch.findMany({
     where: { userId: user.id },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
-  return NextResponse.json({ savedSearches });
+
+  const hasMore = rows.length > limit;
+  const savedSearches = hasMore ? rows.slice(0, limit) : rows;
+  return NextResponse.json({
+    savedSearches,
+    nextCursor: hasMore ? savedSearches[savedSearches.length - 1]?.id ?? null : null,
+    limit,
+  });
 }
 
 export async function POST(request: Request) {
-  const user = await requireUser();
+  const user = await requireApiUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const data = savedSearchCreateSchema.parse(await request.json());

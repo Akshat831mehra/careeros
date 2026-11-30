@@ -27,6 +27,16 @@ export function serializeResume(resume: Resume): ResumeDto {
   };
 }
 
+/** Absolute URLs are user-supplied external links, never safe redirect targets. */
+export function isExternalResumeUrl(fileUrl: string) {
+  try {
+    const url = new URL(fileUrl);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function storedResumePath(userId: string, storedName: string) {
   return path.join(userId, storedName);
 }

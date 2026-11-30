@@ -88,7 +88,8 @@ export function OutreachWorkspace({
   templates: { id: string; name: string; category: string; subject: string; body: string }[];
 }) {
   const router = useRouter();
-  const [items, setItems] = React.useState(records);
+  const [statusOverrides, setStatusOverrides] = React.useState<Record<string, OutreachRow["status"]>>({});
+  const [hiddenIds, setHiddenIds] = React.useState<string[]>([]);
   const [sortKey, setSortKey] = React.useState<SortKey>("createdAt");
   const [direction, setDirection] = React.useState<"asc" | "desc">("desc");
   const [formOpen, setFormOpen] = React.useState(false);
@@ -96,7 +97,13 @@ export function OutreachWorkspace({
   const [deleting, setDeleting] = React.useState<OutreachRow | null>(null);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
 
-  React.useEffect(() => setItems(records), [records]);
+  const items = React.useMemo(
+    () =>
+      records
+        .filter((row) => !hiddenIds.includes(row.id))
+        .map((row) => (row.id in statusOverrides ? { ...row, status: statusOverrides[row.id] } : row)),
+    [hiddenIds, records, statusOverrides],
+  );
 
   const sorted = React.useMemo(() => {
     const rows = [...items];
@@ -141,15 +148,18 @@ export function OutreachWorkspace({
   async function updateStatus(recordId: string, status: keyof typeof OUTREACH_STATUS_LABELS) {
     const current = items.find((item) => item.id === recordId);
     if (!current || current.status === status) return;
-    const previous = items;
     setUpdatingId(recordId);
-    setItems((rows) => rows.map((row) => (row.id === recordId ? { ...row, status } : row)));
+    setStatusOverrides((currentOverrides) => ({ ...currentOverrides, [recordId]: status }));
     try {
       await patchJson(`/api/outreach/${recordId}`, { status });
       toast.success(`Marked as ${OUTREACH_STATUS_LABELS[status].toLowerCase()}`);
       router.refresh();
     } catch (error) {
-      setItems(previous);
+      setStatusOverrides((currentOverrides) => {
+        const next = { ...currentOverrides };
+        delete next[recordId];
+        return next;
+      });
       toast.error(error instanceof Error ? error.message : "Could not update outreach");
     } finally {
       setUpdatingId(null);
@@ -161,7 +171,7 @@ export function OutreachWorkspace({
     try {
       await deleteJson(`/api/outreach/${deleting.id}`);
       toast.success("Outreach record deleted");
-      setItems((rows) => rows.filter((row) => row.id !== deleting.id));
+      setHiddenIds((ids) => (ids.includes(deleting.id) ? ids : [...ids, deleting.id]));
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete outreach");
@@ -169,7 +179,7 @@ export function OutreachWorkspace({
     }
   }
 
-  function SortHeader({ sort }: { sort: SortKey }) {
+  function renderSortHeader(sort: SortKey) {
     return (
       <button
         type="button"
@@ -185,7 +195,7 @@ export function OutreachWorkspace({
     );
   }
 
-  function RowActions({ record }: { record: OutreachRow }) {
+  function renderRowActions(record: OutreachRow) {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -280,12 +290,12 @@ export function OutreachWorkspace({
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
                     <th className="px-5 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Conversation</th>
-                    <th className="px-3 py-3"><SortHeader sort="contact" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="channel" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="status" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="sentAt" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="nextFollowUp" /></th>
+                    <th className="px-3 py-3">{renderSortHeader("contact")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("company")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("channel")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("status")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("sentAt")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("nextFollowUp")}</th>
                     <th className="w-12 px-3 py-3" />
                   </tr>
                 </thead>
@@ -313,7 +323,7 @@ export function OutreachWorkspace({
                       </td>
                       <td className="px-3 py-3 text-[11px] text-muted-strong">{formatShortDate(record.sentAt)}</td>
                       <td className="px-3 py-3 text-[11px] text-muted-strong">{formatShortDate(record.nextFollowUp)}</td>
-                      <td className="px-3 py-3"><RowActions record={record} /></td>
+                      <td className="px-3 py-3">{renderRowActions(record)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -342,7 +352,7 @@ export function OutreachWorkspace({
                       {record.sentAt && <span className="text-[9.5px] text-muted">Sent {formatShortDate(record.sentAt)}</span>}
                     </div>
                   </div>
-                  <RowActions record={record} />
+                  {renderRowActions(record)}
                 </div>
               </Card>
             ))}

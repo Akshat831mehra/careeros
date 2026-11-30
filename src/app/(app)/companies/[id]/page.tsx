@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   Activity as ActivityIcon,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import { PageHeader } from "@/components/modules/page-header";
 import { CompanyDetailActions } from "@/components/companies/company-detail-actions";
 import { Badge } from "@/components/ui/badge";
@@ -99,6 +99,9 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
   );
   const seniorContacts = contacts.filter((contact) => !hrContacts.includes(contact));
   const upcomingEvents = events.filter((event) => event.startAt >= new Date());
+  const websiteUrl = safeExternalHttpUrl(company.website);
+  const careersUrl = safeExternalHttpUrl(company.careersUrl);
+  const linkedinUrl = safeExternalHttpUrl(company.linkedinUrl);
 
   return (
     <div className="animate-fade-in">
@@ -115,9 +118,9 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Badge variant={COMPANY_STATUS_VARIANTS[company.status]}>{COMPANY_STATUS_LABELS[company.status]}</Badge>
         <Badge variant={PRIORITY_VARIANTS[company.priority]}>{PRIORITY_LABELS[company.priority]} priority</Badge>
-        {company.website && (
+        {websiteUrl && (
           <a
-            href={company.website}
+            href={websiteUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-brand"
@@ -126,9 +129,9 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
             <ExternalLink className="h-3 w-3" />
           </a>
         )}
-        {company.careersUrl && (
+        {careersUrl && (
           <a
-            href={company.careersUrl}
+            href={careersUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-brand"
@@ -137,9 +140,9 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
             <ExternalLink className="h-3 w-3" />
           </a>
         )}
-        {company.linkedinUrl && (
+        {linkedinUrl && (
           <a
-            href={company.linkedinUrl}
+            href={linkedinUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-brand"
@@ -172,17 +175,17 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
                 label="Links"
                 value={
                   <div className="flex flex-wrap items-center gap-3">
-                    {company.website && (
-                      <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
+                    {websiteUrl && (
+                      <a href={websiteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
                         <Globe className="h-3 w-3" /> Website
                       </a>
                     )}
-                    {company.linkedinUrl && (
-                      <a href={company.linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
+                    {linkedinUrl && (
+                      <a href={linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
                         <LinkedinIcon className="h-3 w-3" /> LinkedIn
                       </a>
                     )}
-                    {!company.website && !company.linkedinUrl && "—"}
+                    {!websiteUrl && !linkedinUrl && "—"}
                   </div>
                 }
               />
@@ -238,35 +241,38 @@ export default async function CompanyDetailPage({ params }: { params: Promise<{ 
                 <p className="py-10 text-center text-[11px] text-muted">No applications at this company yet.</p>
               ) : (
                 <div className="divide-y divide-border">
-                  {applications.map((application) => (
-                    <div key={application.id} className="flex items-center gap-3 px-5 py-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
-                        <BriefcaseBusiness className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] font-medium text-foreground">{application.title}</p>
-                        <p className="mt-0.5 truncate text-[10px] text-muted">
-                          {[application.location, application.workMode && titleCase(application.workMode)]
-                            .filter(Boolean)
-                            .join(" · ") || "Location not set"}
-                        </p>
+                  {applications.map((application) => {
+                    const postingUrl = safeExternalHttpUrl(application.postingUrl);
+                    return (
+                      <div key={application.id} className="flex items-center gap-3 px-5 py-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+                          <BriefcaseBusiness className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-medium text-foreground">{application.title}</p>
+                          <p className="mt-0.5 truncate text-[10px] text-muted">
+                            {[application.location, application.workMode && titleCase(application.workMode)]
+                              .filter(Boolean)
+                              .join(" · ") || "Location not set"}
+                          </p>
+                        </div>
+                        <Badge variant={APPLICATION_STATUS_VARIANTS[application.status]}>
+                          {APPLICATION_STATUS_LABELS[application.status]}
+                        </Badge>
+                        {postingUrl && (
+                          <a
+                            href={postingUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-muted transition-colors hover:text-brand"
+                            aria-label="Open job posting"
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </a>
+                        )}
                       </div>
-                      <Badge variant={APPLICATION_STATUS_VARIANTS[application.status]}>
-                        {APPLICATION_STATUS_LABELS[application.status]}
-                      </Badge>
-                      {application.postingUrl && (
-                        <a
-                          href={application.postingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-muted transition-colors hover:text-brand"
-                          aria-label="Open job posting"
-                        >
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </a>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -377,6 +383,7 @@ function ContactRow({
     relationship: string;
   };
 }) {
+  const linkedinUrl = safeExternalHttpUrl(contact.linkedinUrl);
   return (
     <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-muted/40 px-3 py-2.5">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[10px] font-semibold text-brand">
@@ -391,8 +398,8 @@ function ContactRow({
           <Mail className="h-3.5 w-3.5" />
         </a>
       )}
-      {contact.linkedinUrl && (
-        <a href={contact.linkedinUrl} target="_blank" rel="noreferrer" className="text-muted transition-colors hover:text-brand" aria-label="LinkedIn profile">
+      {linkedinUrl && (
+        <a href={linkedinUrl} target="_blank" rel="noreferrer" className="text-muted transition-colors hover:text-brand" aria-label="LinkedIn profile">
           <LinkedinIcon className="h-3.5 w-3.5" />
         </a>
       )}

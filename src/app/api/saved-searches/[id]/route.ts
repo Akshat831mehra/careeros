@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { recordJobTitleUsage } from "@/lib/job-title-store";
 import { normalizeCityNames } from "@/lib/location-utils";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/session";
+import { requireApiUser } from "@/lib/session";
 import {
   firstZodMessage,
   isZodError,
@@ -12,7 +12,8 @@ import {
 type Context = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, { params }: Context) {
-  const user = await requireUser();
+  const user = await requireApiUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const existing = await prisma.savedSearch.findFirst({
@@ -60,7 +61,8 @@ export async function PATCH(request: Request, { params }: Context) {
 }
 
 export async function DELETE(_request: Request, { params }: Context) {
-  const user = await requireUser();
+  const user = await requireApiUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const existing = await prisma.savedSearch.findFirst({

@@ -29,6 +29,7 @@ import { ListToolbar } from "@/components/modules/list-toolbar";
 import { ContactFormDialog, type ContactFormValues } from "@/components/contacts/contact-form-dialog";
 import { LinkedinIcon } from "@/components/icons";
 import { deleteJson } from "@/lib/client-api";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import {
   CONTACT_TYPE_LABELS,
   CONTACT_TYPE_OPTIONS,
@@ -120,7 +121,7 @@ export function ContactsWorkspace({
     }
   }
 
-  function SortHeader({ sort }: { sort: SortKey }) {
+  function renderSortHeader(sort: SortKey) {
     return (
       <button
         type="button"
@@ -189,10 +190,10 @@ export function ContactsWorkspace({
               <table className="w-full min-w-[900px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
-                    <th className="px-5 py-3"><SortHeader sort="name" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="type" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="relationship" /></th>
+                    <th className="px-5 py-3">{renderSortHeader("name")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("company")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("type")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("relationship")}</th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Contact</th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Outreach</th>
                     <th className="w-12 px-3 py-3" />
@@ -237,12 +238,12 @@ export function ContactsWorkspace({
                               <Mail className="h-3.5 w-3.5" />
                             </a>
                           )}
-                          {contact.linkedinUrl && (
-                            <a href={contact.linkedinUrl} target="_blank" rel="noreferrer" className="transition-colors hover:text-brand" aria-label="LinkedIn">
+                          {safeExternalHttpUrl(contact.linkedinUrl) && (
+                            <a href={safeExternalHttpUrl(contact.linkedinUrl) ?? undefined} target="_blank" rel="noreferrer" className="transition-colors hover:text-brand" aria-label="LinkedIn">
                               <LinkedinIcon className="h-3.5 w-3.5" />
                             </a>
                           )}
-                          {!contact.email && !contact.linkedinUrl && "—"}
+                          {!contact.email && !safeExternalHttpUrl(contact.linkedinUrl) && "—"}
                         </div>
                       </td>
                       <td className="px-3 py-3 text-[11.5px] tabular-nums text-muted-strong">{contact._count.outreach}</td>

@@ -1,20 +1,18 @@
 import { NextResponse } from "next/server";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/session";
-import {
-  firstZodMessage,
-  isZodError,
-  jobCaptureUpdateSchema,
-} from "@/lib/validations";
+import { getSessionUserId } from "@/lib/session";
+import { jobCaptureUpdateSchema } from "@/lib/validations";
 
 type Context = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, { params }: Context) {
-  const user = await requireUser();
+  const userId = await getSessionUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const existing = await prisma.jobCapture.findFirst({
-    where: { id, userId: user.id },
+    where: { id, userId },
     select: { id: true },
   });
   if (!existing) return NextResponse.json({ error: "Capture not found" }, { status: 404 });
@@ -27,19 +25,17 @@ export async function PATCH(request: Request, { params }: Context) {
     });
     return NextResponse.json({ capture });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update capture.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update capture failed", error, "Could not update capture.");
   }
 }
 
 export async function DELETE(_request: Request, { params }: Context) {
-  const user = await requireUser();
+  const userId = await getSessionUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const existing = await prisma.jobCapture.findFirst({
-    where: { id, userId: user.id },
+    where: { id, userId },
     select: { id: true },
   });
   if (!existing) return NextResponse.json({ error: "Capture not found" }, { status: 404 });

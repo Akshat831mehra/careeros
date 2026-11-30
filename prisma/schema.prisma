@@ -32,6 +32,7 @@ enum WorkMode {
 
 enum ApplicationStatus {
   INTERESTED
+  OPENED
   PREPARING
   APPLIED
   HR_CONTACTED
@@ -138,6 +139,67 @@ enum JobCaptureStatus {
   IGNORED
 }
 
+enum ApplicationDetectionSource {
+  MANUAL
+  BOOKMARKLET
+  EMAIL_AUTO
+  EMAIL_CONFIRMED
+}
+
+enum ApplicationVerificationStatus {
+  UNVERIFIED
+  USER_CONFIRMED
+  EMAIL_VERIFIED
+  PENDING_REVIEW
+}
+
+enum ApplicationEventType {
+  CREATED
+  STATUS_CHANGED
+  MARKED_APPLIED
+  OPENED
+  UPDATED
+}
+
+enum ApplicationEventSource {
+  MANUAL
+  BOOKMARKLET
+  PORTAL
+  EMAIL_AUTO
+  SYSTEM
+}
+
+enum ApplicationDetectionProvider {
+  GMAIL
+  MANUAL
+}
+
+enum ApplicationDetectionStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+}
+
+enum GmailConnectionStatus {
+  ACTIVE
+  NEEDS_REAUTH
+  DISCONNECTED
+}
+
+enum BackgroundJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+}
+
+enum BackgroundJobType {
+  GMAIL_WATCH
+  GMAIL_FULL_SYNC
+  GMAIL_HISTORY_SYNC
+}
+
 // ─────────────────────────────────────────────────────────────
 // Models
 // ─────────────────────────────────────────────────────────────
@@ -148,7 +210,13 @@ model User {
   email        String   @unique
   passwordHash String
   image        String?
+  /// Legacy plaintext token. New tokens are hashed into apiTokenHash only.
   apiToken     String?  @unique
+  /// Reversible only with TOKEN_ENCRYPTION_KEY; lets the UI re-display the token.
+  apiTokenEncrypted String?
+  apiTokenHash String?  @unique
+  apiTokenExpiresAt DateTime?
+  apiTokenLastUsedAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -162,11 +230,50 @@ model User {
   events        CalendarEvent[]
   tasks         Task[]
   activities    ActivityLog[]
-  savedSearches SavedSearch[]
-  jobCaptures   JobCapture[]
-  drafts        UserDraft[]
+  savedSearches       SavedSearch[]
+  jobCaptures         JobCapture[]
+  drafts              UserDraft[]
+  applicationEvents   ApplicationEvent[]
+  applicationDetections ApplicationDetection[]
+  gmailConnection     GmailConnection?
+  gmailMessages       GmailMessage[]
+  backgroundJobs      BackgroundJob[]
+  sessions            UserSession[]
+}
 
-  @@index([email])
+model UserSession {
+  id         String    @id @default(cuid())
+  jti        String    @unique
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model RateLimitCounter {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  windowStart DateTime
+  count       Int      @default(0)
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  messageId   String    @unique
+  userId      String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }
 
 model CandidateProfile {
@@ -221,6 +328,7 @@ model Company {
   tasks        Task[]
   activities   ActivityLog[]
   jobCaptures  JobCapture[]
+  applicationDetections ApplicationDetection[]
 
   @@index([userId, status])
   @@index([userId, priority])
@@ -255,38 +363,174 @@ model Contact {
 }
 
 model Application {
-  id             String            @id @default(cuid())
-  userId         String
-  companyId      String
-  title          String
-  description    String?
-  postingUrl     String?
-  careersUrl     String?
-  location       String?
-  workMode       WorkMode          @default(REMOTE)
-  employmentType String            @default("Full-time")
-  salaryRange    String?
-  dateApplied    DateTime?
-  resumeId       String?
-  referralSource String?
-  status         ApplicationStatus @default(INTERESTED)
-  nextFollowUp   DateTime?
-  notes          String?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  id                  String                           @id @default(cuid())
+  userId              String
+  companyId           String
+  title               String
+  description         String?
+  postingUrl          String?
+  normalizedPostingUrl String?
+  careersUrl          String?
+  location            String?
+  workMode            WorkMode                         @default(REMOTE)
+  employmentType      String                           @default("Full-time")
+  salaryRange         String?
+  dateApplied         DateTime?
+  emailReceivedAt     DateTime?
+  externalJobId       String?
+  portal              JobSource?
+  /// Stable per-user job identity used by the partial unique index in migration 004.
+  dedupeKey           String?
+  resumeId            String?
+  referralSource      String?
+  status              ApplicationStatus                @default(INTERESTED)
+  detectionSource     ApplicationDetectionSource       @default(MANUAL)
+  verificationStatus  ApplicationVerificationStatus    @default(UNVERIFIED)
+  nextFollowUp        DateTime?
+  notes               String?
+  createdAt           DateTime                         @default(now())
+  updatedAt           DateTime                         @updatedAt
 
-  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  resume     Resume?       @relation(fields: [resumeId], references: [id], onDelete: SetNull)
-  outreach   Outreach[]
-  events     CalendarEvent[]
-  tasks      Task[]
-  activities ActivityLog[]
-  jobCaptures JobCapture[]
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  resume           Resume?          @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  outreach         Outreach[]
+  events           CalendarEvent[]
+  tasks            Task[]
+  activities       ActivityLog[]
+  jobCaptures      JobCapture[]
+  applicationEvents ApplicationEvent[]
+  detections       ApplicationDetection[]
 
+  @@unique([userId, portal, externalJobId], name: "application_user_portal_external_id")
+  @@unique([userId, normalizedPostingUrl], name: "application_user_normalized_url")
+  @@index([userId, updatedAt])
   @@index([userId, status])
   @@index([userId, companyId])
   @@index([userId, dateApplied])
+  @@index([userId, detectionSource])
+  @@index([userId, verificationStatus])
+}
+
+/// Append-only history for application status and confirmation changes.
+/// Events survive application deletion so the audit trail is preserved.
+model ApplicationEvent {
+  id            String                  @id @default(cuid())
+  userId        String
+  applicationId String?
+  type          ApplicationEventType
+  source        ApplicationEventSource  @default(MANUAL)
+  oldStatus     ApplicationStatus?
+  newStatus     ApplicationStatus?
+  eventDate     DateTime                @default(now())
+  metadata      Json?
+  createdAt     DateTime                @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, applicationId, eventDate, createdAt])
+  @@index([userId, type])
+}
+
+/// Provider messages that look like application confirmations but have not
+/// been matched to an application. Kept separate so a weak match never marks a
+/// job as applied.
+model ApplicationDetection {
+  id                 String                       @id @default(cuid())
+  userId             String
+  applicationId      String?
+  companyId          String?
+  provider           ApplicationDetectionProvider @default(GMAIL)
+  providerMessageId  String
+  status             ApplicationDetectionStatus  @default(PENDING)
+  detectedCompany    String?
+  detectedTitle      String?
+  postingUrl         String?
+  portal             JobSource?
+  confidence         Int?
+  receivedAt         DateTime
+  notes              String?
+  metadata           Json?
+  createdAt          DateTime                     @default(now())
+  updatedAt          DateTime                     @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application?  @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  company     Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, provider, providerMessageId], name: "application_detection_user_message")
+  @@index([userId, status, receivedAt])
+  @@index([userId, detectedCompany])
+}
+
+/// Gmail data is read-only. Tokens are stored encrypted and never exposed to
+/// the browser or to server-rendered pages.
+model GmailConnection {
+  id                    String                @id @default(cuid())
+  userId                String                @unique
+  email                 String
+  scopes                String[]              @default([])
+  encryptedRefreshToken String
+  encryptedAccessToken  String?
+  tokenExpiresAt        DateTime?
+  historyId             String?
+  lastSyncAt            DateTime?
+  lastFullSyncAt        DateTime?
+  watchExpiration       DateTime?
+  watchTopic            String?
+  status                GmailConnectionStatus @default(ACTIVE)
+  lastError             String?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([status, lastSyncAt])
+}
+
+/// Minimal Gmail message metadata. Email bodies are read on demand for
+/// candidate confirmations and are not persisted.
+model GmailMessage {
+  id                String    @id @default(cuid())
+  userId            String
+  providerMessageId String
+  threadId          String?
+  historyId         String?
+  fromAddress       String?
+  subject           String?
+  snippet           String?
+  receivedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, providerMessageId], name: "gmail_message_user_provider_id")
+  @@index([userId, receivedAt])
+}
+
+/// Lightweight durable queue for Gmail sync work. No Redis/Kafka/K8s needed.
+model BackgroundJob {
+  id          String             @id @default(cuid())
+  userId      String
+  type        BackgroundJobType
+  status      BackgroundJobStatus @default(PENDING)
+  payload     Json?
+  attempts    Int                @default(0)
+  maxAttempts Int                @default(5)
+  availableAt DateTime           @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  completedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([userId, type, status])
 }
 
 model Resume {
@@ -438,6 +682,7 @@ model SavedSearch {
   updatedAt         DateTime   @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobCaptures JobCapture[]
 
   @@index([userId, createdAt])
 }
@@ -474,6 +719,9 @@ model JobCapture {
   experienceMin  Int?
   experienceMax  Int?
   postedAt       DateTime?
+  openedAt       DateTime?
+  lastOpenedAt   DateTime?
+  openCount      Int              @default(0)
   description    String?
   salaryText     String?
   searchQuery    String?
@@ -486,6 +734,7 @@ model JobCapture {
   updatedAt      DateTime         @updatedAt
 
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedSearch SavedSearch? @relation(fields: [savedSearchId], references: [id], onDelete: SetNull)
   company     Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
   application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 

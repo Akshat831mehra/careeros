@@ -7,18 +7,10 @@ import {
   type Company,
   type Contact,
   type Outreach,
+  type Prisma,
   type Task,
 } from "@prisma/client";
-import {
-  addDays,
-  endOfDay,
-  isAfter,
-  isBefore,
-  isToday,
-  startOfDay,
-  startOfWeek,
-  subWeeks,
-} from "date-fns";
+import { addDays, endOfDay, isBefore, startOfDay, startOfWeek, subDays, subWeeks } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { friendlyDate } from "@/lib/utils";
 
@@ -38,6 +30,7 @@ export type OutreachWithRelations = Outreach & {
 
 export const ACTIVE_STATUSES: ApplicationStatus[] = [
   ApplicationStatus.INTERESTED,
+  ApplicationStatus.OPENED,
   ApplicationStatus.PREPARING,
   ApplicationStatus.APPLIED,
   ApplicationStatus.HR_CONTACTED,
@@ -51,7 +44,7 @@ export const PIPELINE_GROUPS = [
   {
     key: "to-apply",
     label: "To apply",
-    statuses: [ApplicationStatus.INTERESTED, ApplicationStatus.PREPARING],
+    statuses: [ApplicationStatus.INTERESTED, ApplicationStatus.OPENED, ApplicationStatus.PREPARING],
     color: "var(--muted)",
   },
   {
@@ -92,17 +85,112 @@ export const PIPELINE_GROUPS = [
 
 export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 
+/**
+ * Single focus-progress calculation shared by the dashboard server and UI.
+ * Pending items and completed items are counted from the same daily scope so
+ * the percentage can never exceed 100%.
+ */
+export function calculateFocusProgress({
+  pendingFollowUps,
+  pendingTasks,
+  pendingInterviews,
+  completedTasks,
+  completedEvents,
+}: {
+  pendingFollowUps: number;
+  pendingTasks: number;
+  pendingInterviews: number;
+  completedTasks: number;
+  completedEvents: number;
+}) {
+  const completed = completedTasks + completedEvents;
+  const total = pendingFollowUps + pendingTasks + pendingInterviews + completed;
+  return {
+    completed,
+    total,
+    percentage: total ? Math.round((completed / total) * 100) : 0,
+  };
+}
+
+const NON_RESPONSE_STATUSES: ApplicationStatus[] = [
+  ApplicationStatus.INTERESTED,
+  ApplicationStatus.OPENED,
+  ApplicationStatus.PREPARING,
+  ApplicationStatus.APPLIED,
+  ApplicationStatus.WITHDRAWN,
+];
+
+const FOCUS_EVENT_TYPES: EventType[] = [
+  EventType.INTERVIEW,
+  EventType.HR_FOLLOW_UP,
+  EventType.RECRUITER_FOLLOW_UP,
+];
+
+const FOLLOW_UP_TYPES: EventType[] = [EventType.HR_FOLLOW_UP, EventType.RECRUITER_FOLLOW_UP];
+
+const DASHBOARD_LIST_LIMIT = 20;
+const DASHBOARD_OVERDUE_LIMIT = 10;
+const DASHBOARD_OVERDUE_WINDOW_DAYS = 30;
+
+const applicationInclude = { company: { select: { id: true, name: true } } } satisfies Prisma.ApplicationInclude;
+const eventInclude = {
+  company: { select: { id: true, name: true } },
+  contact: { select: { id: true, fullName: true } },
+  application: { select: { id: true, title: true } },
+} satisfies Prisma.CalendarEventInclude;
+const taskInclude = {
+  company: { select: { id: true, name: true } },
+  contact: { select: { id: true, fullName: true } },
+} satisfies Prisma.TaskInclude;
+
+function uniqueById<T extends { id: string }>(rows: T[]) {
+  return Array.from(new Map(rows.map((row) => [row.id, row])).values());
+}
+
 export async function getDashboardData(userId: string) {
   const now = new Date();
   const todayStart = startOfDay(now);
   const todayEnd = endOfDay(now);
+  const overdueStart = subDays(todayStart, DASHBOARD_OVERDUE_WINDOW_DAYS);
+
+  const weekWindows = Array.from({ length: 7 }, (_, index) => {
+    const weekStart = startOfWeek(subWeeks(now, 6 - index), { weekStartsOn: 1 });
+    return {
+      label: index === 6 ? "This wk" : `W${index + 1}`,
+      weekStart,
+      weekEnd: addDays(weekStart, 7),
+    };
+  });
+  const weeklyCountsPromise = Promise.all(
+    weekWindows.map((week) =>
+      prisma.application.count({
+        where: { userId, dateApplied: { gte: week.weekStart, lt: week.weekEnd } },
+      }),
+    ),
+  );
 
   const [
     companies,
-    applications,
+    companyCount,
     contactsCount,
-    events,
-    tasks,
+    statusGroups,
+    submittedCount,
+    responseCount,
+    recentApplications,
+    offerApplication,
+    weeklyCounts,
+    todayEvents,
+    overdueEvents,
+    upcomingEvents,
+    followUpsDue,
+    interviewsScheduledCount,
+    todayInterviewCount,
+    completedEventsTodayCount,
+    todayTasks,
+    overdueTasks,
+    pendingTasks,
+    todayTaskCount,
+    completedTasksTodayCount,
     activities,
     recentOutreach,
     resumesCount,
@@ -113,28 +201,120 @@ export async function getDashboardData(userId: string) {
       orderBy: { updatedAt: "desc" },
       take: 8,
     }),
+    prisma.company.count({ where: { userId } }),
+    prisma.contact.count({ where: { userId } }),
+    prisma.application.groupBy({
+      by: ["status"],
+      where: { userId },
+      _count: { _all: true },
+    }),
+    prisma.application.count({ where: { userId, dateApplied: { not: null } } }),
+    prisma.application.count({
+      where: {
+        userId,
+        dateApplied: { not: null },
+        status: { notIn: NON_RESPONSE_STATUSES },
+      },
+    }),
     prisma.application.findMany({
       where: { userId },
-      include: { company: { select: { id: true, name: true } } },
+      include: applicationInclude,
+      orderBy: { updatedAt: "desc" },
+      take: DASHBOARD_LIST_LIMIT,
+    }),
+    prisma.application.findFirst({
+      where: { userId, status: ApplicationStatus.OFFER_RECEIVED },
+      include: applicationInclude,
       orderBy: { updatedAt: "desc" },
     }),
-    prisma.contact.count({ where: { userId } }),
+    weeklyCountsPromise,
     prisma.calendarEvent.findMany({
-      where: { userId },
-      include: {
-        company: { select: { id: true, name: true } },
-        contact: { select: { id: true, fullName: true } },
-        application: { select: { id: true, title: true } },
-      },
+      where: { userId, completed: false, startAt: { gte: todayStart, lte: todayEnd } },
+      include: eventInclude,
       orderBy: { startAt: "asc" },
+      take: DASHBOARD_LIST_LIMIT,
+    }),
+    prisma.calendarEvent.findMany({
+      where: { userId, completed: false, startAt: { gte: overdueStart, lt: todayStart } },
+      include: eventInclude,
+      orderBy: { startAt: "desc" },
+      take: DASHBOARD_OVERDUE_LIMIT,
+    }),
+    prisma.calendarEvent.findMany({
+      where: { userId, completed: false, startAt: { gt: now } },
+      include: eventInclude,
+      orderBy: { startAt: "asc" },
+      take: 6,
+    }),
+    prisma.calendarEvent.findMany({
+      where: {
+        userId,
+        completed: false,
+        type: { in: FOLLOW_UP_TYPES },
+        startAt: { gte: overdueStart, lte: todayEnd },
+      },
+      include: eventInclude,
+      orderBy: { startAt: "asc" },
+      take: DASHBOARD_LIST_LIMIT,
+    }),
+    prisma.calendarEvent.count({
+      where: { userId, completed: false, type: EventType.INTERVIEW, startAt: { gt: now } },
+    }),
+    prisma.calendarEvent.count({
+      where: {
+        userId,
+        completed: false,
+        type: EventType.INTERVIEW,
+        startAt: { gte: todayStart, lte: todayEnd },
+      },
+    }),
+    prisma.calendarEvent.count({
+      where: {
+        userId,
+        completed: true,
+        type: { in: FOCUS_EVENT_TYPES },
+        startAt: { gte: todayStart, lte: todayEnd },
+      },
     }),
     prisma.task.findMany({
-      where: { userId },
-      include: {
-        company: { select: { id: true, name: true } },
-        contact: { select: { id: true, fullName: true } },
+      where: {
+        userId,
+        status: { not: TaskStatus.COMPLETED },
+        dueDate: { gte: todayStart, lte: todayEnd },
       },
+      include: taskInclude,
+      orderBy: { dueDate: "asc" },
+      take: DASHBOARD_LIST_LIMIT,
+    }),
+    prisma.task.findMany({
+      where: {
+        userId,
+        status: { not: TaskStatus.COMPLETED },
+        dueDate: { gte: overdueStart, lt: todayStart },
+      },
+      include: taskInclude,
+      orderBy: { dueDate: "asc" },
+      take: DASHBOARD_OVERDUE_LIMIT,
+    }),
+    prisma.task.findMany({
+      where: { userId, status: { not: TaskStatus.COMPLETED } },
+      include: taskInclude,
       orderBy: [{ status: "asc" }, { dueDate: "asc" }],
+      take: DASHBOARD_LIST_LIMIT,
+    }),
+    prisma.task.count({
+      where: {
+        userId,
+        status: { not: TaskStatus.COMPLETED },
+        dueDate: { gte: todayStart, lte: todayEnd },
+      },
+    }),
+    prisma.task.count({
+      where: {
+        userId,
+        status: TaskStatus.COMPLETED,
+        completedAt: { gte: todayStart, lte: todayEnd },
+      },
     }),
     prisma.activityLog.findMany({
       where: { userId },
@@ -154,109 +334,58 @@ export async function getDashboardData(userId: string) {
     prisma.emailTemplate.count({ where: { userId } }),
   ]);
 
-  const submitted = applications.filter((app) => app.dateApplied !== null);
-  const activeApplications = applications.filter((app) => ACTIVE_STATUSES.includes(app.status));
-  const offers = applications.filter((app) => app.status === ApplicationStatus.OFFER_RECEIVED);
-  const rejections = applications.filter((app) => app.status === ApplicationStatus.REJECTED);
-
-  const upcomingEvents = events
-    .filter((event) => !event.completed && isAfter(event.startAt, now))
-    .slice(0, 6);
-
-  const todayEvents = events.filter(
-    (event) => !event.completed && !isBefore(event.startAt, todayStart) && !isAfter(event.startAt, todayEnd),
-  );
-
-  const overdueEvents = events.filter(
-    (event) => !event.completed && isBefore(event.startAt, todayStart),
-  );
-
-  const todayTasks = tasks.filter(
-    (task) =>
-      task.status !== TaskStatus.COMPLETED &&
-      task.dueDate &&
-      !isBefore(task.dueDate, todayStart) &&
-      !isAfter(task.dueDate, todayEnd),
-  );
-
-  const overdueTasks = tasks.filter(
-    (task) =>
-      task.status !== TaskStatus.COMPLETED && task.dueDate && isBefore(task.dueDate, todayStart),
-  );
-
-  const pendingTasks = tasks.filter((task) => task.status !== TaskStatus.COMPLETED);
-
-  const interviewsScheduled = events.filter(
-    (event) => event.type === EventType.INTERVIEW && !event.completed && isAfter(event.startAt, now),
-  );
-
-  const followUpsDue = events.filter(
-    (event) =>
-      !event.completed &&
-      (event.type === EventType.HR_FOLLOW_UP || event.type === EventType.RECRUITER_FOLLOW_UP) &&
-      !isAfter(event.startAt, todayEnd),
-  );
+  const statusCount = (status: ApplicationStatus) =>
+    statusGroups.find((group) => group.status === status)?._count._all ?? 0;
+  const totalApplications = statusGroups.reduce((sum, group) => sum + group._count._all, 0);
+  const activeCount = ACTIVE_STATUSES.reduce((sum, status) => sum + statusCount(status), 0);
 
   const pipeline = PIPELINE_GROUPS.map((group) => {
-    const groupApplications = applications.filter((app) =>
-      (group.statuses as readonly ApplicationStatus[]).includes(app.status),
+    const count = (group.statuses as readonly ApplicationStatus[]).reduce(
+      (sum, status) => sum + statusCount(status),
+      0,
     );
     return {
       ...group,
-      count: groupApplications.length,
-      percentage: applications.length ? Math.round((groupApplications.length / applications.length) * 100) : 0,
-    };
-  });
-
-  const weeklyActivity = Array.from({ length: 7 }, (_, index) => {
-    const weekStart = startOfWeek(subWeeks(now, 6 - index), { weekStartsOn: 1 });
-    const weekEnd = addDays(weekStart, 7);
-    const count = submitted.filter(
-      (app) => app.dateApplied && !isBefore(app.dateApplied, weekStart) && isBefore(app.dateApplied, weekEnd),
-    ).length;
-    return {
-      label: index === 6 ? "This wk" : `W${index + 1}`,
       count,
-      weekStart,
+      percentage: totalApplications ? Math.round((count / totalApplications) * 100) : 0,
     };
   });
 
-  const responseCount = applications.filter(
-    (app) =>
-      app.status !== ApplicationStatus.INTERESTED &&
-      app.status !== ApplicationStatus.PREPARING &&
-      app.status !== ApplicationStatus.APPLIED &&
-      app.status !== ApplicationStatus.WITHDRAWN,
-  ).length;
+  const weeklyActivity = weekWindows.map((week, index) => ({
+    label: week.label,
+    count: weeklyCounts[index],
+    weekStart: week.weekStart,
+  }));
 
-  const totalFocusItems =
-    followUpsDue.length + todayTasks.length + todayEvents.filter((event) => event.type === EventType.INTERVIEW).length;
-
-  const completedFocusItems = tasks.filter(
-    (task) => task.status === TaskStatus.COMPLETED && task.completedAt && isToday(task.completedAt),
-  ).length;
+  const focusProgress = calculateFocusProgress({
+    pendingFollowUps: followUpsDue.length,
+    pendingTasks: todayTaskCount,
+    pendingInterviews: todayInterviewCount,
+    completedTasks: completedTasksTodayCount,
+    completedEvents: completedEventsTodayCount,
+  });
 
   return {
     now,
     companies,
-    applications,
+    applications: uniqueById([...(offerApplication ? [offerApplication] : []), ...recentApplications]),
     contactsCount,
-    events,
-    tasks,
+    events: uniqueById([...todayEvents, ...upcomingEvents, ...overdueEvents, ...followUpsDue]),
+    tasks: uniqueById([...todayTasks, ...overdueTasks, ...pendingTasks]),
     activities,
     recentOutreach,
     resumesCount,
     templatesCount,
     stats: {
-      companies: companies.length,
-      applications: applications.length,
-      submitted: submitted.length,
-      active: activeApplications.length,
-      interviews: interviewsScheduled.length,
-      offers: offers.length,
-      rejections: rejections.length,
+      companies: companyCount,
+      applications: totalApplications,
+      submitted: submittedCount,
+      active: activeCount,
+      interviews: interviewsScheduledCount,
+      offers: statusCount(ApplicationStatus.OFFER_RECEIVED),
+      rejections: statusCount(ApplicationStatus.REJECTED),
       contacts: contactsCount,
-      responseRate: submitted.length ? Math.round((responseCount / submitted.length) * 100) : 0,
+      responseRate: submittedCount ? Math.round((responseCount / submittedCount) * 100) : 0,
     },
     today: {
       events: todayEvents,
@@ -270,11 +399,7 @@ export async function getDashboardData(userId: string) {
     upcomingEvents,
     pipeline,
     weeklyActivity,
-    focusProgress: {
-      completed: completedFocusItems,
-      total: totalFocusItems,
-      percentage: totalFocusItems ? Math.round((completedFocusItems / totalFocusItems) * 100) : 0,
-    },
+    focusProgress,
   };
 }
 
@@ -352,7 +477,11 @@ export async function getTopbarNotifications(userId: string) {
       take: 4,
     }),
     prisma.calendarEvent.findMany({
-      where: { userId, completed: false, startAt: { lte: todayEnd } },
+      where: {
+        userId,
+        completed: false,
+        startAt: { gte: addDays(todayStart, -7), lte: todayEnd },
+      },
       include: { company: { select: { name: true } } },
       orderBy: { startAt: "asc" },
       take: 3,

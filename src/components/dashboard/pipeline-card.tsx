@@ -67,6 +67,9 @@ export function PipelineCard({ data }: { data: DashboardData }) {
             </div>
 
             <div className="mt-auto border-t border-border pt-4">
+              <p className="sr-only">
+                Weekly applications: {data.weeklyActivity.map((week) => `${week.label}, ${week.count}`).join("; ")}.
+              </p>
               <div className="flex items-end justify-between gap-3">
                 <div>
                   <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted">

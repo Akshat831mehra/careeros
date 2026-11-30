@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { removeStoredResumeFile, serializeResume } from "@/lib/resume-storage";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError } from "@/lib/validations";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -56,10 +56,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     return NextResponse.json({ resume: serializeResume(resume) });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update resume. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update resume failed", error, "Could not update resume. Please try again.");
   }
 }
 

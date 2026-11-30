@@ -13,18 +13,18 @@ export async function POST(request: Request) {
     const body = await request.json();
     const data = companyCreateSchema.parse(body);
 
-    const company = await prisma.company.create({
-      data: { ...data, userId },
-    });
-
-    await prisma.activityLog.create({
-      data: {
-        userId,
-        type: ActivityType.COMPANY_ADDED,
-        title: `Added ${company.name} to target companies`,
-        description: [company.industry, company.location].filter(Boolean).join(" · ") || undefined,
-        companyId: company.id,
-      },
+    const company = await prisma.$transaction(async (tx) => {
+      const created = await tx.company.create({ data: { ...data, userId } });
+      await tx.activityLog.create({
+        data: {
+          userId,
+          type: ActivityType.COMPANY_ADDED,
+          title: `Added ${created.name} to target companies`,
+          description: [created.industry, created.location].filter(Boolean).join(" · ") || undefined,
+          companyId: created.id,
+        },
+      });
+      return created;
     });
 
     return NextResponse.json({ company }, { status: 201 });

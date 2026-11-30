@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useDraft } from "@/lib/use-draft";
 
 export type FilterDefinition = {
   key: string;
@@ -38,17 +37,16 @@ export function ListToolbar({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const paramSearch = searchParams.get("q") ?? "";
-  const { value: search, setValue: setSearch, clearDraft: clearSearchDraft } = useDraft<string>(
-    `list-search:${pathname}`,
-    paramSearch,
-  );
+  // Search state is owned by the URL. Persisted drafts must never replace an
+  // explicit `q` parameter (BUG-064).
+  const [search, setSearch] = React.useState(paramSearch);
   const lastParamSearch = React.useRef(paramSearch);
 
   React.useEffect(() => {
     if (paramSearch === lastParamSearch.current) return;
     lastParamSearch.current = paramSearch;
-    if (paramSearch !== search) setSearch(paramSearch);
-  }, [paramSearch, search, setSearch]);
+    setSearch(paramSearch);
+  }, [paramSearch]);
 
   const updateParam = React.useCallback(
     (key: string, value: string) => {
@@ -87,7 +85,10 @@ export function ListToolbar({
           {search && (
             <button
               type="button"
-              onClick={() => void clearSearchDraft("")}
+              onClick={() => {
+                setSearch("");
+                updateParam("q", "");
+              }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-foreground"
               aria-label="Clear search"
             >

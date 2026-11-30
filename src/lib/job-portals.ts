@@ -171,10 +171,10 @@ type BookmarkletOptions = {
 
 export function buildBookmarklet({ token, apiBase, mode, savedSearchId }: BookmarkletOptions) {
   const code = String.raw`(function(){
-var TOKEN='__TOKEN__';
-var API='__API__';
-var MODE='__MODE__';
-var SEARCH_ID='__SEARCH__';
+var TOKEN=__TOKEN__;
+var API=__API__;
+var MODE=__MODE__;
+var SEARCH_ID=__SEARCH__;
 function clean(v){return (v||'').replace(/\s+/g,' ').trim();}
 function host(){return location.hostname.toLowerCase().replace(/^www\./,'');}
 function source(){var h=host();if(h.indexOf('linkedin')>=0)return 'LINKEDIN';if(h.indexOf('naukri')>=0)return 'NAUKRI';if(h.indexOf('indeed')>=0)return 'INDEED';if(h.indexOf('instahyre')>=0)return 'INSTAHYRE';if(h.indexOf('cutshort')>=0)return 'CUTSHORT';if(h.indexOf('hirist')>=0)return 'HIRIST';if(h.indexOf('wellfound')>=0||h.indexOf('angellist')>=0)return 'WELLFOUND';return 'OTHER';}
@@ -192,11 +192,13 @@ var src=source();if(src==='OTHER'){alert('CareerOS bookmarklet works on LinkedIn
 if(MODE==='applied'){var job=fromPage();if(!job.title||!job.company){alert('CareerOS: open the job page first so I can read the details.');return;}job.appliedAt=new Date().toISOString();send([job]);}else{var jobs=resultCards();if(!jobs.length){alert('CareerOS: no job cards found. Run this on a search results page.');return;}send(jobs);}
 })();`;
 
+  // JSON.stringify produces a safe JavaScript string literal for every
+  // placeholder, including header-derived or user-influenced values.
   return `javascript:${encodeURIComponent(
     code
-      .replaceAll("__TOKEN__", token)
-      .replaceAll("__API__", apiBase.replace(/\/$/, ""))
-      .replaceAll("__MODE__", mode)
-      .replaceAll("__SEARCH__", savedSearchId ?? ""),
+      .replace("__TOKEN__", JSON.stringify(token))
+      .replace("__API__", JSON.stringify(apiBase.replace(/\/$/, "")))
+      .replace("__MODE__", JSON.stringify(mode))
+      .replace("__SEARCH__", JSON.stringify(savedSearchId ?? "")),
   )}`;
 }

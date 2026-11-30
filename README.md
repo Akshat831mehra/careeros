@@ -35,3 +35,17 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 # careeros
+
+## Configuration
+
+Copy the required variable names into your own environment/secret manager; do not commit `.env`. See [`audit-report/ENVIRONMENT-CHANGES.md`](./audit-report/ENVIRONMENT-CHANGES.md) for the full list and rollout order.
+
+- Required: `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `TOKEN_ENCRYPTION_KEY`, `PUBSUB_VERIFICATION_TOKEN`.
+- Gmail: also set `GMAIL_STATE_SECRET` plus the Google OAuth/Pub/Sub variables documented in `docs/gmail-live-setup.md`.
+- Local PostgreSQL: set `POSTGRES_PASSWORD` before running `docker compose up`; the host port is bound to loopback by default.
+- Demo access is disabled unless `ENABLE_DEMO_LOGIN=true` and `DEMO_EMAIL` are set. The demo seed requires `CAREEROS_SEED_DEMO=true`, `DEMO_EMAIL`, and a bcrypt `DEMO_PASSWORD_HASH`; it never deletes existing records.
+
+## Database
+
+Prisma migrations live in `prisma/migrations/`. Review [`audit-report/DATABASE-MIGRATION-GUIDE.md`](./audit-report/DATABASE-MIGRATION-GUIDE.md) before applying them. Do not use `prisma db push --force-reset` or run the demo seed against a populated database.
+

@@ -23,23 +23,25 @@ export async function POST(request: Request) {
       companyName = company.name;
     }
 
-    const contact = await prisma.contact.create({
-      data: {
-        ...data,
-        companyId: data.companyId || null,
-        userId,
-      },
-    });
-
-    await prisma.activityLog.create({
-      data: {
-        userId,
-        type: ActivityType.CONTACT_ADDED,
-        title: companyName ? `Added ${contact.fullName} at ${companyName}` : `Added ${contact.fullName}`,
-        description: contact.designation ?? undefined,
-        companyId: data.companyId || undefined,
-        contactId: contact.id,
-      },
+    const contact = await prisma.$transaction(async (tx) => {
+      const created = await tx.contact.create({
+        data: {
+          ...data,
+          companyId: data.companyId || null,
+          userId,
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          userId,
+          type: ActivityType.CONTACT_ADDED,
+          title: companyName ? `Added ${created.fullName} at ${companyName}` : `Added ${created.fullName}`,
+          description: created.designation ?? undefined,
+          companyId: data.companyId || undefined,
+          contactId: created.id,
+        },
+      });
+      return created;
     });
 
     return NextResponse.json({ contact }, { status: 201 });

@@ -28,6 +28,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import { CompanyFormDialog, type CompanyFormValues } from "@/components/companies/company-form-dialog";
 import { deleteJson } from "@/lib/client-api";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import {
   COMPANY_STATUS_LABELS,
   COMPANY_STATUS_OPTIONS,
@@ -124,7 +125,7 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
     }
   }
 
-  function SortHeader({ sort }: { sort: SortKey }) {
+  function renderSortHeader(sort: SortKey) {
     return (
       <button
         type="button"
@@ -180,13 +181,13 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
               <table className="w-full min-w-[860px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
-                    <th className="px-5 py-3"><SortHeader sort="name" /></th>
+                    <th className="px-5 py-3">{renderSortHeader("name")}</th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Location</th>
-                    <th className="px-3 py-3"><SortHeader sort="priority" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="status" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="applications" /></th>
+                    <th className="px-3 py-3">{renderSortHeader("priority")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("status")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("applications")}</th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Contacts</th>
-                    <th className="px-3 py-3"><SortHeader sort="createdAt" /></th>
+                    <th className="px-3 py-3">{renderSortHeader("createdAt")}</th>
                     <th className="w-12 px-3 py-3" />
                   </tr>
                 </thead>
@@ -242,9 +243,9 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
                             <DropdownMenuItem asChild>
                               <Link href={`/companies/${company.id}`}>View details</Link>
                             </DropdownMenuItem>
-                            {company.website && (
+                            {safeExternalHttpUrl(company.website) && (
                               <DropdownMenuItem asChild>
-                                <a href={company.website} target="_blank" rel="noreferrer">
+                                <a href={safeExternalHttpUrl(company.website) ?? undefined} target="_blank" rel="noreferrer">
                                   Open website
                                   <ExternalLink className="ml-auto h-3 w-3" />
                                 </a>

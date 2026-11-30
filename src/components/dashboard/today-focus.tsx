@@ -79,9 +79,7 @@ export function TodayFocus({ data }: { data: DashboardData }) {
 
   const items = [...overdueItems, ...eventItems, ...taskItems].slice(0, 6);
   const pendingCount = data.today.events.length + data.today.tasks.length + overdueItems.length;
-  const progress = pendingCount
-    ? Math.min(100, Math.round((data.focusProgress.completed / (pendingCount + data.focusProgress.completed)) * 100))
-    : 0;
+  const progress = data.focusProgress.percentage;
 
   return (
     <Card className="flex h-full flex-col">

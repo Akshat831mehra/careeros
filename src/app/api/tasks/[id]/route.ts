@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { ActivityType, TaskStatus } from "@prisma/client";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
+import { validateRelatedConsistency } from "@/lib/relation-consistency";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError, taskUpdateSchema } from "@/lib/validations";
+import { taskUpdateSchema } from "@/lib/validations";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -50,6 +52,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       });
       if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
+
+    const relationError = await validateRelatedConsistency(userId, {
+      companyId: data.companyId !== undefined ? data.companyId : existing.companyId,
+      contactId: data.contactId !== undefined ? data.contactId : existing.contactId,
+      applicationId: data.applicationId !== undefined ? data.applicationId : existing.applicationId,
+    });
+    if (relationError) return NextResponse.json({ error: relationError }, { status: 400 });
 
     const dueDate =
       data.dueDate === undefined
@@ -105,10 +114,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
     return NextResponse.json({ task });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not update task. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Update task failed", error, "Could not update task. Please try again.");
   }
 }
 

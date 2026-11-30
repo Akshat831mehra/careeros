@@ -78,24 +78,32 @@ function compareDates(a: Date | string | null | undefined, b: Date | string | nu
   return left - right;
 }
 
+function startOfLocalDay(value: Date | string) {
+  const date = new Date(value);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function dueDayInfo(task: TaskRow) {
+  if (!task.dueDate) return null;
+  return {
+    date: startOfLocalDay(task.dueDate),
+    today: startOfLocalDay(new Date()),
+  };
+}
+
 function isOverdue(task: TaskRow) {
   if (!task.dueDate || task.status === "COMPLETED") return false;
-  const date = task.dueDate instanceof Date ? task.dueDate : new Date(task.dueDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime() < today.getTime();
+  const info = dueDayInfo(task);
+  return info ? info.date.getTime() < info.today.getTime() : false;
 }
 
 function dueBadgeVariant(task: TaskRow): BadgeVariant {
   if (task.status === "COMPLETED") return "success";
   if (isOverdue(task)) return "danger";
-  if (!task.dueDate) return "outline";
-  const date = task.dueDate instanceof Date ? task.dueDate : new Date(task.dueDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  date.setHours(0, 0, 0, 0);
-  const days = Math.round((date.getTime() - today.getTime()) / 86_400_000);
+  const info = dueDayInfo(task);
+  if (!info) return "outline";
+  const days = Math.round((info.date.getTime() - info.today.getTime()) / 86_400_000);
   return days <= 1 ? "warning" : "default";
 }
 
@@ -103,11 +111,9 @@ function dueLabel(task: TaskRow) {
   if (!task.dueDate) return "No due date";
   if (task.status === "COMPLETED") return `Due ${formatShortDate(task.dueDate)}`;
   if (isOverdue(task)) return `Overdue · ${formatShortDate(task.dueDate)}`;
-  const date = task.dueDate instanceof Date ? task.dueDate : new Date(task.dueDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  date.setHours(0, 0, 0, 0);
-  const days = Math.round((date.getTime() - today.getTime()) / 86_400_000);
+  const info = dueDayInfo(task);
+  if (!info) return "No due date";
+  const days = Math.round((info.date.getTime() - info.today.getTime()) / 86_400_000);
   if (days === 0) return "Due today";
   if (days === 1) return "Due tomorrow";
   return `Due ${formatShortDate(task.dueDate)}`;
@@ -125,7 +131,8 @@ export function TasksWorkspace({
   applications: { id: string; title: string; companyId: string }[];
 }) {
   const router = useRouter();
-  const [items, setItems] = React.useState(tasks);
+  const [patchOverrides, setPatchOverrides] = React.useState<Record<string, Partial<TaskRow>>>({});
+  const [hiddenIds, setHiddenIds] = React.useState<string[]>([]);
   const [sortKey, setSortKey] = React.useState<SortKey>("dueDate");
   const [direction, setDirection] = React.useState<"asc" | "desc">("asc");
   const [formOpen, setFormOpen] = React.useState(false);
@@ -133,7 +140,13 @@ export function TasksWorkspace({
   const [deleting, setDeleting] = React.useState<TaskRow | null>(null);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
 
-  React.useEffect(() => setItems(tasks), [tasks]);
+  const items = React.useMemo(
+    () =>
+      tasks
+        .filter((row) => !hiddenIds.includes(row.id))
+        .map((row) => (row.id in patchOverrides ? { ...row, ...patchOverrides[row.id] } : row)),
+    [hiddenIds, patchOverrides, tasks],
+  );
 
   const sorted = React.useMemo(() => {
     const rows = [...items];
@@ -176,9 +189,11 @@ export function TasksWorkspace({
     const current = items.find((item) => item.id === taskId);
     if (!current) return;
     if (patch.status && patch.status === current.status) return;
-    const previous = items;
     setUpdatingId(taskId);
-    setItems((rows) => rows.map((row) => (row.id === taskId ? { ...row, ...patch } : row)));
+    setPatchOverrides((currentOverrides) => ({
+      ...currentOverrides,
+      [taskId]: { ...currentOverrides[taskId], ...patch },
+    }));
     try {
       await patchJson(`/api/tasks/${taskId}`, patch);
       toast.success(
@@ -190,7 +205,11 @@ export function TasksWorkspace({
       );
       router.refresh();
     } catch (error) {
-      setItems(previous);
+      setPatchOverrides((currentOverrides) => {
+        const next = { ...currentOverrides };
+        delete next[taskId];
+        return next;
+      });
       toast.error(error instanceof Error ? error.message : "Could not update task");
     } finally {
       setUpdatingId(null);
@@ -202,7 +221,7 @@ export function TasksWorkspace({
     try {
       await deleteJson(`/api/tasks/${deleting.id}`);
       toast.success(`${deleting.title} removed`);
-      setItems((rows) => rows.filter((row) => row.id !== deleting.id));
+      setHiddenIds((ids) => (ids.includes(deleting.id) ? ids : [...ids, deleting.id]));
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete task");
@@ -210,7 +229,7 @@ export function TasksWorkspace({
     }
   }
 
-  function SortHeader({ sort }: { sort: SortKey }) {
+  function renderSortHeader(sort: SortKey) {
     return (
       <button
         type="button"
@@ -226,7 +245,7 @@ export function TasksWorkspace({
     );
   }
 
-  function CompleteButton({ task, compact = false }: { task: TaskRow; compact?: boolean }) {
+  function renderCompleteButton(task: TaskRow, compact = false) {
     const done = task.status === "COMPLETED";
     return (
       <button
@@ -245,7 +264,7 @@ export function TasksWorkspace({
     );
   }
 
-  function RowActions({ task }: { task: TaskRow }) {
+  function renderRowActions(task: TaskRow) {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -366,19 +385,19 @@ export function TasksWorkspace({
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
                     <th className="w-10 px-4 py-3" />
-                    <th className="px-2 py-3"><SortHeader sort="title" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="priority" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="status" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="dueDate" /></th>
-                    <th className="px-3 py-3"><SortHeader sort="createdAt" /></th>
+                    <th className="px-2 py-3">{renderSortHeader("title")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("company")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("priority")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("status")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("dueDate")}</th>
+                    <th className="px-3 py-3">{renderSortHeader("createdAt")}</th>
                     <th className="w-12 px-3 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sorted.map((task) => (
                     <tr key={task.id} className="group transition-colors hover:bg-surface-muted/50">
-                      <td className="px-4 py-3"><CompleteButton task={task} compact /></td>
+                      <td className="px-4 py-3">{renderCompleteButton(task, true)}</td>
                       <td className="max-w-[280px] px-2 py-3">
                         <div className="flex items-center gap-2">
                           <span className={cn("truncate text-[12px] font-medium", task.status === "COMPLETED" ? "text-muted line-through" : "text-foreground")}>
@@ -411,7 +430,7 @@ export function TasksWorkspace({
                         <Badge variant={dueBadgeVariant(task)}>{dueLabel(task)}</Badge>
                       </td>
                       <td className="px-3 py-3 text-[11px] text-muted">{formatShortDate(task.createdAt)}</td>
-                      <td className="px-3 py-3"><RowActions task={task} /></td>
+                      <td className="px-3 py-3">{renderRowActions(task)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -423,7 +442,7 @@ export function TasksWorkspace({
             {sorted.map((task) => (
               <Card key={task.id} className={cn("p-3", isOverdue(task) && "border-danger/30")}>
                 <div className="flex items-start gap-3">
-                  <div className="pt-0.5"><CompleteButton task={task} compact /></div>
+                  <div className="pt-0.5">{renderCompleteButton(task, true)}</div>
                   {task.company && (
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[9px] font-semibold text-muted-strong">
                       {initials(task.company.name)}
@@ -446,7 +465,7 @@ export function TasksWorkspace({
                       </Badge>
                     </div>
                   </div>
-                  <RowActions task={task} />
+                  {renderRowActions(task)}
                 </div>
               </Card>
             ))}

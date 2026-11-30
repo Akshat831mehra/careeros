@@ -15,15 +15,23 @@ import {
 } from "lucide-react";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import { PageHeader } from "@/components/modules/page-header";
 import { ApplicationDetailActions } from "@/components/applications/application-detail-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/dashboard/stat-card";
 import {
+  APPLICATION_DETECTION_SOURCE_LABELS,
+  APPLICATION_DETECTION_SOURCE_VARIANTS,
+  APPLICATION_EVENT_SOURCE_LABELS,
+  APPLICATION_EVENT_TYPE_LABELS,
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_VARIANTS,
+  APPLICATION_VERIFICATION_STATUS_LABELS,
+  APPLICATION_VERIFICATION_STATUS_VARIANTS,
   CONTACT_TYPE_LABELS,
+  JOB_SOURCE_LABELS,
   EVENT_TYPE_LABELS,
   OUTREACH_CHANNEL_LABELS,
   OUTREACH_STATUS_LABELS,
@@ -63,7 +71,7 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
   const user = await requireUser();
   const { id } = await params;
 
-  const [application, companies, resumes] = await Promise.all([
+  const [application, companies, resumes, applicationEvents, portalCaptures] = await Promise.all([
     prisma.application.findFirst({
       where: { id, userId: user.id },
       include: {
@@ -80,6 +88,16 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
       where: { userId: user.id },
       select: { id: true, name: true },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    }),
+    prisma.applicationEvent.findMany({
+      where: { userId: user.id, applicationId: id },
+      orderBy: [{ eventDate: "desc" }, { createdAt: "desc" }],
+      take: 20,
+    }),
+    prisma.jobCapture.findMany({
+      where: { userId: user.id, applicationId: id },
+      select: { source: true, lastOpenedAt: true, openCount: true },
+      orderBy: { lastOpenedAt: "desc" },
     }),
   ]);
   if (!application) notFound();
@@ -112,6 +130,10 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
   ).length;
   const openTasks = tasks.filter((task) => task.status !== "COMPLETED").length;
   const upcomingEvents = events.filter((event) => !event.completed && event.startAt >= new Date());
+  const portalOpenCount = portalCaptures.reduce((total, capture) => total + capture.openCount, 0);
+  const lastPortalOpen = portalCaptures.find((capture) => capture.lastOpenedAt)?.lastOpenedAt ?? null;
+  const postingUrl = safeExternalHttpUrl(application.postingUrl);
+  const careersUrl = safeExternalHttpUrl(application.careersUrl);
 
   return (
     <div className="animate-fade-in">
@@ -129,6 +151,13 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
         <Badge variant={APPLICATION_STATUS_VARIANTS[application.status]}>
           {APPLICATION_STATUS_LABELS[application.status]}
         </Badge>
+        <Badge variant={APPLICATION_DETECTION_SOURCE_VARIANTS[application.detectionSource]}>
+          {APPLICATION_DETECTION_SOURCE_LABELS[application.detectionSource]}
+        </Badge>
+        <Badge variant={APPLICATION_VERIFICATION_STATUS_VARIANTS[application.verificationStatus]}>
+          {APPLICATION_VERIFICATION_STATUS_LABELS[application.verificationStatus]}
+        </Badge>
+        {application.portal && <Badge variant="info">{JOB_SOURCE_LABELS[application.portal]}</Badge>}
         <Badge variant="outline">{WORK_MODE_LABELS[application.workMode]}</Badge>
         <Badge variant="default">{titleCase(application.employmentType)}</Badge>
         {application.salaryRange && <Badge variant="default">{application.salaryRange}</Badge>}
@@ -156,28 +185,41 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
             <CardContent className="pt-2">
               <DetailRow label="Company" value={application.company.name} />
               <DetailRow label="Status" value={APPLICATION_STATUS_LABELS[application.status]} />
+              <DetailRow label="Detected via" value={APPLICATION_DETECTION_SOURCE_LABELS[application.detectionSource]} />
+              <DetailRow label="Verification" value={APPLICATION_VERIFICATION_STATUS_LABELS[application.verificationStatus]} />
+              <DetailRow label="Portal" value={application.portal ? JOB_SOURCE_LABELS[application.portal] : "—"} />
+              <DetailRow
+                label="Portal opens"
+                value={
+                  portalOpenCount > 0
+                    ? `${portalOpenCount} time${portalOpenCount === 1 ? "" : "s"}${lastPortalOpen ? ` · ${formatDateTime(lastPortalOpen)}` : ""}`
+                    : "Not opened from CareerOS"
+                }
+              />
+              <DetailRow label="External job ID" value={application.externalJobId || "—"} />
               <DetailRow label="Location" value={application.location || "—"} />
               <DetailRow label="Work mode" value={WORK_MODE_LABELS[application.workMode]} />
               <DetailRow label="Employment type" value={application.employmentType} />
               <DetailRow label="Salary range" value={application.salaryRange || "—"} />
               <DetailRow label="Date applied" value={formatDate(application.dateApplied)} />
+              <DetailRow label="Confirmation email" value={formatDate(application.emailReceivedAt)} />
               <DetailRow label="Referral source" value={application.referralSource || "—"} />
               <DetailRow label="Resume" value={application.resume?.name ?? "No resume selected"} />
               <DetailRow
                 label="Links"
                 value={
                   <div className="flex flex-wrap items-center gap-3">
-                    {application.postingUrl && (
-                      <a href={application.postingUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
+                    {postingUrl && (
+                      <a href={postingUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
                         <ExternalLink className="h-3 w-3" /> Posting
                       </a>
                     )}
-                    {application.careersUrl && (
-                      <a href={application.careersUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
+                    {careersUrl && (
+                      <a href={careersUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-brand">
                         <FileText className="h-3 w-3" /> Careers
                       </a>
                     )}
-                    {!application.postingUrl && !application.careersUrl && "—"}
+                    {!postingUrl && !careersUrl && "—"}
                   </div>
                 }
               />
@@ -205,6 +247,39 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
                 <div className="flex flex-col items-center gap-2 py-6 text-center">
                   <StickyNote className="h-4 w-4 text-muted" />
                   <p className="text-[11px] text-muted">No notes yet. Add them from the edit dialog.</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <SectionTitle title="Application history" count={applicationEvents.length} />
+            <CardContent className="pt-3">
+              {applicationEvents.length === 0 ? (
+                <p className="py-6 text-center text-[11px] text-muted">No status history recorded yet.</p>
+              ) : (
+                <div className="relative space-y-4 before:absolute before:bottom-3 before:left-[13px] before:top-3 before:w-px before:bg-border">
+                  {applicationEvents.map((event) => (
+                    <div key={event.id} className="relative flex gap-3">
+                      <span className="z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-muted">
+                        <ActivityIcon className="h-3 w-3" />
+                      </span>
+                      <div className="min-w-0 pt-0.5">
+                        <p className="text-[11.5px] font-medium text-foreground">
+                          {APPLICATION_EVENT_TYPE_LABELS[event.type]}
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] text-muted">
+                          {APPLICATION_EVENT_SOURCE_LABELS[event.source]}
+                          {event.oldStatus && event.newStatus
+                            ? ` · ${APPLICATION_STATUS_LABELS[event.oldStatus]} → ${APPLICATION_STATUS_LABELS[event.newStatus]}`
+                            : event.newStatus
+                              ? ` · ${APPLICATION_STATUS_LABELS[event.newStatus]}`
+                              : ""}
+                        </p>
+                        <p className="mt-1 text-[9.5px] text-muted/80">{formatDateTime(event.eventDate)}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>

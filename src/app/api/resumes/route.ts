@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
+import { serializeResume } from "@/lib/resume-storage";
 import { getSessionUserId } from "@/lib/session";
-import { firstZodMessage, isZodError } from "@/lib/validations";
 
 const resumeCreateSchema = z.object({
   name: z.string().trim().min(2, "Resume name is required").max(120),
@@ -41,11 +42,8 @@ export async function POST(request: Request) {
       });
     });
 
-    return NextResponse.json({ resume }, { status: 201 });
+    return NextResponse.json({ resume: serializeResume(resume) }, { status: 201 });
   } catch (error) {
-    return NextResponse.json(
-      { error: firstZodMessage(error, "Could not add resume. Please try again.") },
-      { status: isZodError(error) ? 400 : 500 },
-    );
+    return handleApiError("Create resume failed", error, "Could not add resume. Please try again.");
   }
 }

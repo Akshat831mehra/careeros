@@ -4,6 +4,7 @@ import path from "node:path";
 import { prisma } from "@/lib/prisma";
 import {
   absoluteResumeStorageDir,
+  isExternalResumeUrl,
   resolveResumeStoragePath,
   serializeResume,
   storedResumePath,
@@ -35,7 +36,9 @@ export async function GET(request: Request) {
   if (!resume) return errorResponse("Resume not found", 404);
 
   if (!resume.storagePath) {
-    if (/^https?:\/\//i.test(resume.fileUrl)) return Response.redirect(resume.fileUrl, 302);
+    if (isExternalResumeUrl(resume.fileUrl)) {
+      return Response.json({ resume: serializeResume(resume), external: true });
+    }
     return errorResponse("Resume file is no longer available", 404);
   }
 

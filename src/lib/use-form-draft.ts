@@ -1,14 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { DRAFT_KEEPALIVE_LIMIT_BYTES, utf8ByteLength } from "@/lib/draft-limits";
 
 type FormValues = Record<string, string | string[] | boolean>;
 
 type DraftPayload = { draft?: { data?: unknown } | null };
 
 const SKIP_NAMES = /(password|secret|token|api[-_]?key|authorization|cookie)/i;
-const RESTORE_EVENT = "__careerosDraftRestore";
-const restoringControls = new WeakSet<Element>();
 
 function serializableControls(form: HTMLFormElement) {
   return Array.from(
@@ -16,6 +15,7 @@ function serializableControls(form: HTMLFormElement) {
       "input[name],textarea[name],select[name]",
     ),
   ).filter((control) => {
+    if (control.closest('[data-draft-restore="skip"]')) return false;
     if (control instanceof HTMLInputElement) {
       if (control.type === "password" || control.type === "file" || control.type === "hidden") {
         return false;
@@ -65,9 +65,16 @@ function serializeForm(form: HTMLFormElement): FormValues {
   return values;
 }
 
-function setNativeValue(
+/**
+ * Restores native form state through the DOM property setter. This avoids
+ * `click()` and synthetic events, so custom widgets cannot observe draft
+ * restoration as user interaction. Persistent forms in this app are
+ * uncontrolled and read values through FormData on submit.
+ */
+function setNativeProperty(
   control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-  value: string,
+  property: "value" | "checked",
+  value: string | boolean,
 ) {
   const prototype =
     control instanceof HTMLTextAreaElement
@@ -75,16 +82,8 @@ function setNativeValue(
       : control instanceof HTMLSelectElement
         ? HTMLSelectElement.prototype
         : HTMLInputElement.prototype;
-  const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, property);
   descriptor?.set?.call(control, value);
-}
-
-function notifyChange(control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
-  for (const type of ["input", "change"]) {
-    const event = new Event(type, { bubbles: true });
-    Object.defineProperty(event, RESTORE_EVENT, { value: true });
-    control.dispatchEvent(event);
-  }
 }
 
 function applyFormValues(form: HTMLFormElement, data: FormValues) {
@@ -94,46 +93,45 @@ function applyFormValues(form: HTMLFormElement, data: FormValues) {
 
     if (control instanceof HTMLInputElement && control.type === "checkbox") {
       const desired = Array.isArray(value) ? value.includes(control.value) : Boolean(value);
-      restoringControls.add(control);
-      try {
-        if (control.checked !== desired) control.click();
-        notifyChange(control);
-      } finally {
-        restoringControls.delete(control);
-      }
+      if (control.checked === desired) continue;
+      setNativeProperty(control, "checked", desired);
       continue;
     }
 
     if (control instanceof HTMLInputElement && control.type === "radio") {
-      restoringControls.add(control);
-      try {
-        if (value === control.value && !control.checked) control.click();
-      } finally {
-        restoringControls.delete(control);
-      }
+      if (value !== control.value || control.checked) continue;
+      setNativeProperty(control, "checked", true);
       continue;
     }
 
-    if (control instanceof HTMLSelectElement && control.multiple && Array.isArray(value)) {
-      for (const option of Array.from(control.options)) {
-        option.selected = value.includes(option.value);
+    if (control instanceof HTMLSelectElement) {
+      if (control.multiple && Array.isArray(value)) {
+        const desired = new Set(value);
+        const options = Array.from(control.options);
+        if (options.every((option) => option.selected === desired.has(option.value))) continue;
+        for (const option of options) option.selected = desired.has(option.value);
+        continue;
       }
-      notifyChange(control);
+      const desiredValue = Array.isArray(value) ? value.join(",") : String(value);
+      if (control.value !== desiredValue) setNativeProperty(control, "value", desiredValue);
       continue;
     }
 
-    setNativeValue(control, Array.isArray(value) ? value.join(",") : String(value));
-    notifyChange(control);
+    const desiredValue = Array.isArray(value) ? value.join(",") : String(value);
+    if (control.value === desiredValue) continue;
+    setNativeProperty(control, "value", desiredValue);
   }
 }
 
 async function saveDraft(key: string, values: FormValues) {
   try {
+    const body = JSON.stringify({ key, data: values });
+    const useKeepalive = utf8ByteLength(body) <= DRAFT_KEEPALIVE_LIMIT_BYTES;
     await fetch(`/api/drafts?key=${encodeURIComponent(key)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, data: values }),
-      keepalive: true,
+      body,
+      keepalive: useKeepalive,
     });
   } catch {
     // Draft persistence is best-effort.
@@ -175,16 +173,8 @@ export function useFormDraft(
         // Drafts are best-effort.
       });
 
-    const handleChange = (event: Event) => {
-      // Events dispatched while applying a restored draft must not mark it dirty.
-      const marker = (event as unknown as Record<string, unknown>)[RESTORE_EVENT];
-      const target = event.target;
-      if (
-        marker === true ||
-        (target instanceof Element && restoringControls.has(target))
-      ) {
-        return;
-      }
+    const handleChange = () => {
+      // Restoration now writes native properties only and dispatches no events.
       dirtyRef.current = true;
       setRevision((value) => value + 1);
     };

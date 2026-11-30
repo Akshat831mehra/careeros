@@ -11,7 +11,9 @@ import {
   Users,
 } from "lucide-react";
 import { requireUser } from "@/lib/session";
+import { getGmailStatus } from "@/lib/gmail-status";
 import { SignOutButton } from "@/components/auth/sign-out";
+import { GmailIntegration } from "@/components/settings/gmail-integration";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDate } from "@/lib/utils";
@@ -23,8 +25,13 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ gmail?: string; gmailError?: string }>;
+}) {
   const user = await requireUser();
+  const [gmailStatus, params] = await Promise.all([getGmailStatus(user.id), searchParams]);
 
   return (
     <div className="animate-fade-in">
@@ -94,14 +101,18 @@ export default async function SettingsPage() {
             <CardHeader>
               <div>
                 <CardTitle>Integrations</CardTitle>
-                <p className="mt-1 text-[11px] text-muted">Connect your communication and calendar tools later.</p>
+                <p className="mt-1 text-[11px] text-muted">Opt-in connections that stay scoped to your workspace.</p>
               </div>
             </CardHeader>
             <CardContent className="space-y-2 pt-4">
+              <GmailIntegration
+                initial={gmailStatus}
+                notice={params.gmail}
+                error={params.gmailError}
+              />
               {[
-                { icon: Mail, name: "Gmail", description: "Sync outreach and replies", phase: "Planned" },
-                { icon: CalendarDays, name: "Google Calendar", description: "Two-way calendar sync", phase: "Planned" },
-                { icon: CalendarDays, name: "Microsoft Outlook", description: "Calendar and email sync", phase: "Planned" },
+                { icon: CalendarDays, name: "Google Calendar", description: "Two-way calendar sync" },
+                { icon: CalendarDays, name: "Microsoft Outlook", description: "Calendar and email sync" },
               ].map((integration) => (
                 <div
                   key={integration.name}
@@ -114,7 +125,7 @@ export default async function SettingsPage() {
                     <p className="text-[11.5px] font-medium text-foreground">{integration.name}</p>
                     <p className="mt-0.5 text-[10px] text-muted">{integration.description}</p>
                   </div>
-                  <Badge variant="outline">{integration.phase}</Badge>
+                  <Badge variant="outline">Planned</Badge>
                 </div>
               ))}
             </CardContent>

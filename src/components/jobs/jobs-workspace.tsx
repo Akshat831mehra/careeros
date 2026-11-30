@@ -31,6 +31,7 @@ import { RoleAutocomplete } from "@/components/jobs/role-autocomplete";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { deleteJson, patchJson, postJson } from "@/lib/client-api";
+import { launchTrackedPortalUrl } from "@/lib/portal-launch-client";
 import { savedSearchLocations } from "@/lib/location-utils";
 import { deleteDraftByKey, useDraft } from "@/lib/use-draft";
 import {
@@ -71,6 +72,18 @@ type SavedSearchDraft = {
   sources: JobSource[];
 };
 
+type NumberParseResult = { ok: true; value: number | null } | { ok: false; error: string };
+
+function parseOptionalInt(value: string, label: string, min: number, max: number): NumberParseResult {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    return { ok: false, error: `${label} must be a whole number between ${min} and ${max}` };
+  }
+  return { ok: true, value: parsed };
+}
+
 function initialSavedSearchDraft(search?: SavedSearchRow | null): SavedSearchDraft {
   return {
     name: search?.name ?? "",
@@ -97,6 +110,9 @@ export type CaptureRow = {
   companyName: string;
   location: string | null;
   postedAt: string | null;
+  openedAt: string | null;
+  lastOpenedAt: string | null;
+  openCount: number;
   searchQuery: string | null;
   createdAt: string;
   applicationId: string | null;
@@ -152,6 +168,7 @@ export function JobsWorkspace({
   );
   const { name, query, locations, postedWithinHours, experienceMin, experienceMax, sources } = draft;
   const [saving, setSaving] = React.useState(false);
+  const [formError, setFormError] = React.useState<string | null>(null);
   const [regenerating, setRegenerating] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
@@ -184,18 +201,39 @@ export function JobsWorkspace({
 
   async function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError(null);
+    const parsedMin = parseOptionalInt(experienceMin, "Minimum experience", 0, 50);
+    const parsedMax = parseOptionalInt(experienceMax, "Maximum experience", 0, 50);
+    const parsedPosted = parseOptionalInt(postedWithinHours, "Posted within", 1, 2160);
+    if (!parsedMin.ok) {
+      setFormError(parsedMin.error);
+      return;
+    }
+    if (!parsedMax.ok) {
+      setFormError(parsedMax.error);
+      return;
+    }
+    if (!parsedPosted.ok) {
+      setFormError(parsedPosted.error);
+      return;
+    }
+    if (
+      parsedMin.value !== null &&
+      parsedMax.value !== null &&
+      parsedMin.value > parsedMax.value
+    ) {
+      setFormError("Minimum experience cannot be greater than maximum");
+      return;
+    }
+
     setSaving(true);
-    const number = (value: string) => {
-      const trimmed = value.trim();
-      return trimmed ? Number(trimmed) : null;
-    };
     const payload = {
       name,
       query,
       locations,
-      experienceMin: number(experienceMin),
-      experienceMax: number(experienceMax),
-      postedWithinHours: number(postedWithinHours) ?? 24,
+      experienceMin: parsedMin.value,
+      experienceMax: parsedMax.value,
+      postedWithinHours: parsedPosted.value ?? 24,
       sources,
     };
 
@@ -206,6 +244,7 @@ export function JobsWorkspace({
         await postJson("/api/saved-searches", payload);
       }
       toast.success(editing ? "Saved search updated" : "Saved search created");
+      setFormError(null);
       await resetForm();
       router.refresh();
     } catch (error) {
@@ -260,6 +299,25 @@ export function JobsWorkspace({
     } finally {
       setBusyId(null);
     }
+  }
+
+  function openCapture(capture: CaptureRow) {
+    const { tab, tracked } = launchTrackedPortalUrl(
+      capture.url,
+      `/api/job-captures/${capture.id}/open`,
+    );
+    if (!tab || !tracked) {
+      toast.error("Allow pop-ups to open the job posting");
+      return;
+    }
+    void tracked
+      .then(() => {
+        toast.success(`${capture.title} recorded as opened`);
+        router.refresh();
+      })
+      .catch((error) => {
+        toast.error(error instanceof Error ? error.message : "Could not record portal open");
+      });
   }
 
   async function deleteCapture(id: string) {
@@ -351,8 +409,8 @@ export function JobsWorkspace({
               </Button>
             </div>
             <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
-              Keep this token private. Regenerating it invalidates any bookmarklets you already saved — copy the new
-              ones after regenerating.
+              Keep this token private. It expires automatically and is stored only as a digest; regenerate and copy
+              fresh bookmarklets if capture stops working.
             </p>
           </div>
         </CardContent>
@@ -460,6 +518,11 @@ export function JobsWorkspace({
                 })}
               </div>
             </div>
+            {formError && (
+              <p className="text-[11px] text-danger sm:col-span-2 lg:col-span-4" role="alert">
+                {formError}
+              </p>
+            )}
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
               <Button type="submit" variant="brand" disabled={saving || sources.length === 0}>
                 {saving ? (
@@ -501,6 +564,9 @@ export function JobsWorkspace({
                   mode: "results",
                   savedSearchId: search.id,
                 });
+                const launchLinks = search.sources.flatMap((source) =>
+                  buildPortalSearchLinks(source, filters),
+                );
 
                 return (
                   <div
@@ -559,23 +625,21 @@ export function JobsWorkspace({
                       </div>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {search.sources.flatMap((source) =>
-                        buildPortalSearchLinks(source, filters).map((link) => (
-                          <a
-                            key={`${source}-${link.location || "all"}`}
-                            href={link.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted-strong transition-colors hover:text-brand"
-                          >
-                            <Badge variant={JOB_SOURCE_VARIANTS[source]} className="border-0 px-0">
-                              {JOB_SOURCE_LABELS[source]}
-                            </Badge>
-                            {link.location && <span className="text-[9.5px] text-muted">· {link.location}</span>}
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
-                        )),
-                      )}
+                      {launchLinks.map((link) => (
+                        <a
+                          key={`${link.source}-${link.location || "all"}`}
+                          href={link.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted-strong transition-colors hover:text-brand"
+                        >
+                          <Badge variant={JOB_SOURCE_VARIANTS[link.source]} className="border-0 px-0">
+                            {JOB_SOURCE_LABELS[link.source]}
+                          </Badge>
+                          {link.location && <span className="text-[9.5px] text-muted">· {link.location}</span>}
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      ))}
                     </div>
                   </div>
                 );
@@ -621,17 +685,24 @@ export function JobsWorkspace({
                               <BriefcaseBusiness className="h-3.5 w-3.5" />
                             </span>
                             <div className="min-w-0">
-                              <a
-                                href={capture.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="block max-w-[280px] truncate text-[11.5px] font-medium text-foreground hover:text-brand"
+                              <button
+                                type="button"
+                                onClick={() => openCapture(capture)}
+                                className="block max-w-[280px] truncate text-left text-[11.5px] font-medium text-foreground hover:text-brand"
                               >
                                 {capture.title}
-                              </a>
+                              </button>
                               <p className="flex items-center gap-1 text-[10px] text-muted">
                                 <Building2 className="h-2.5 w-2.5" /> {capture.companyName}
                               </p>
+                              {capture.openCount > 0 && (
+                                <p className="mt-0.5 text-[9.5px] text-muted/80">
+                                  Opened {capture.openCount}×
+                                  {capture.lastOpenedAt
+                                    ? ` · ${formatDistanceToNow(new Date(capture.lastOpenedAt), { addSuffix: true })}`
+                                    : ""}
+                                </p>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -650,9 +721,17 @@ export function JobsWorkspace({
                         </td>
                         <td className="py-2.5">
                           <div className="flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[10px]"
+                              onClick={() => openCapture(capture)}
+                            >
+                              <ExternalLink className="h-3 w-3" /> Launch
+                            </Button>
                             {capture.applicationId && (
                               <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" asChild>
-                                <Link href={`/applications/${capture.applicationId}`}>Open</Link>
+                                <Link href={`/applications/${capture.applicationId}`}>View</Link>
                               </Button>
                             )}
                             <Button
@@ -695,10 +774,22 @@ export function JobsWorkspace({
                   <div key={capture.id} className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2.5">
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
-                        <a href={capture.url} target="_blank" rel="noreferrer" className="block truncate text-[11.5px] font-medium text-foreground">
+                        <button
+                          type="button"
+                          onClick={() => openCapture(capture)}
+                          className="block max-w-full truncate text-left text-[11.5px] font-medium text-foreground"
+                        >
                           {capture.title}
-                        </a>
+                        </button>
                         <p className="mt-0.5 text-[10px] text-muted">{capture.companyName}</p>
+                        {capture.openCount > 0 && (
+                          <p className="mt-0.5 text-[9.5px] text-muted/80">
+                            Opened {capture.openCount}×
+                            {capture.lastOpenedAt
+                              ? ` · ${formatDistanceToNow(new Date(capture.lastOpenedAt), { addSuffix: true })}`
+                              : ""}
+                          </p>
+                        )}
                       </div>
                       <Badge variant={JOB_CAPTURE_KIND_VARIANTS[capture.kind]}>
                         {JOB_CAPTURE_KIND_LABELS[capture.kind]}
@@ -714,9 +805,17 @@ export function JobsWorkspace({
                       </span>
                     </div>
                     <div className="mt-2 flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => openCapture(capture)}
+                      >
+                        <ExternalLink className="h-3 w-3" /> Launch
+                      </Button>
                       {capture.applicationId && (
                         <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" asChild>
-                          <Link href={`/applications/${capture.applicationId}`}>Open application</Link>
+                          <Link href={`/applications/${capture.applicationId}`}>View application</Link>
                         </Button>
                       )}
                       <Button

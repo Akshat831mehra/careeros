@@ -25,11 +25,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BulkActionsBar } from "@/components/modules/bulk-actions-bar";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import { ContactFormDialog, type ContactFormValues } from "@/components/contacts/contact-form-dialog";
 import { LinkedinIcon } from "@/components/icons";
-import { deleteJson } from "@/lib/client-api";
-import { safeExternalHttpUrl } from "@/lib/safe-external-url";
+import { deleteJson, patchJson } from "@/lib/client-api";
 import {
   CONTACT_TYPE_LABELS,
   CONTACT_TYPE_OPTIONS,
@@ -72,6 +72,9 @@ export function ContactsWorkspace({
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<ContactRow | null>(null);
   const [deleting, setDeleting] = React.useState<ContactRow | null>(null);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = React.useState(false);
+  const selectAllRef = React.useRef<HTMLInputElement>(null);
 
   const sorted = React.useMemo(() => {
     const rows = [...contacts];
@@ -101,6 +104,38 @@ export function ContactsWorkspace({
     return rows;
   }, [contacts, direction, sortKey]);
 
+  const activeSelectedIds = React.useMemo(
+    () => [...selectedIds].filter((id) => contacts.some((contact) => contact.id === id)),
+    [contacts, selectedIds],
+  );
+  const allVisibleSelected = sorted.length > 0 && sorted.every((row) => selectedIds.has(row.id));
+  const someVisibleSelected = sorted.some((row) => selectedIds.has(row.id));
+
+  React.useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+  }, [allVisibleSelected, someVisibleSelected]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) sorted.forEach((row) => next.delete(row.id));
+      else sorted.forEach((row) => next.add(row.id));
+      return next;
+    });
+  }
+
+  const selectionCheckboxClass =
+    "h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border-strong bg-surface accent-brand";
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) setDirection((current) => (current === "asc" ? "desc" : "asc"));
     else {
@@ -114,6 +149,11 @@ export function ContactsWorkspace({
     try {
       await deleteJson(`/api/contacts/${deleting.id}`);
       toast.success(`${deleting.fullName} removed from your network`);
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(deleting.id);
+        return next;
+      });
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete contact");
@@ -121,7 +161,59 @@ export function ContactsWorkspace({
     }
   }
 
-  function renderSortHeader(sort: SortKey) {
+  async function handleBulkDelete() {
+    const ids = activeSelectedIds;
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let removed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await deleteJson(`/api/contacts/${id}`);
+        removed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (removed) {
+      toast.success(`${removed} contact${removed === 1 ? "" : "s"} deleted`);
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) {
+      toast.error(`Could not delete ${failed} of ${ids.length} contacts`);
+      throw new Error("Some deletions failed");
+    }
+  }
+
+  async function handleBulkStatus(value: string) {
+    const relationship = value as ContactRow["relationship"];
+    const ids = activeSelectedIds.filter((id) => contacts.find((contact) => contact.id === id)?.relationship !== relationship);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let changed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await patchJson(`/api/contacts/${id}`, { relationship });
+        changed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (changed) {
+      toast.success(
+        `${changed} contact${changed === 1 ? "" : "s"} marked as ${RELATIONSHIP_STATUS_LABELS[relationship].toLowerCase()}`,
+      );
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) toast.error(`Could not update ${failed} of ${ids.length} contacts`);
+  }
+
+  function SortHeader({ sort }: { sort: SortKey }) {
     return (
       <button
         type="button"
@@ -187,13 +279,24 @@ export function ContactsWorkspace({
         <>
           <Card className="mt-4 hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-left">
+              <table className="w-full min-w-[940px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
-                    <th className="px-5 py-3">{renderSortHeader("name")}</th>
-                    <th className="px-3 py-3">{renderSortHeader("company")}</th>
-                    <th className="px-3 py-3">{renderSortHeader("type")}</th>
-                    <th className="px-3 py-3">{renderSortHeader("relationship")}</th>
+                    <th className="w-10 px-3 py-3">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label="Select all contacts"
+                        className={selectionCheckboxClass}
+                      />
+                    </th>
+                    <th className="px-5 py-3"><SortHeader sort="name" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="type" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="relationship" /></th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Contact</th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Outreach</th>
                     <th className="w-12 px-3 py-3" />
@@ -201,7 +304,23 @@ export function ContactsWorkspace({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sorted.map((contact) => (
-                    <tr key={contact.id} className="group transition-colors hover:bg-surface-muted/50">
+                    <tr
+                      key={contact.id}
+                      className={cn(
+                        "group transition-colors hover:bg-surface-muted/50",
+                        selectedIds.has(contact.id) && "bg-brand-soft/40",
+                      )}
+                    >
+                      <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(contact.id)}
+                          onChange={() => toggleSelected(contact.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          aria-label={`Select ${contact.fullName}`}
+                          className={selectionCheckboxClass}
+                        />
+                      </td>
                       <td className="px-5 py-3">
                         <Link href={`/contacts/${contact.id}`} className="flex items-center gap-3">
                           {contact.avatarUrl ? (
@@ -279,8 +398,16 @@ export function ContactsWorkspace({
 
           <div className="mt-4 space-y-2 md:hidden">
             {sorted.map((contact) => (
-              <Card key={contact.id} className="p-3">
+              <Card key={contact.id} className={cn("p-3", selectedIds.has(contact.id) && "bg-brand-soft/40")}>
                 <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(contact.id)}
+                    onChange={() => toggleSelected(contact.id)}
+                    onClick={(event) => event.stopPropagation()}
+                    aria-label={`Select ${contact.fullName}`}
+                    className={cn(selectionCheckboxClass, "mt-2.5")}
+                  />
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[10px] font-semibold text-brand">
                     {initials(contact.fullName)}
                   </span>
@@ -325,6 +452,15 @@ export function ContactsWorkspace({
           </div>
         </>
       )}
+
+      <BulkActionsBar
+        count={activeSelectedIds.length}
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={handleBulkDelete}
+        onStatusChange={handleBulkStatus}
+        statusOptions={RELATIONSHIP_STATUS_OPTIONS}
+        busy={bulkBusy}
+      />
 
       <ContactFormDialog
         key={`${formOpen ? "open" : "closed"}-${editing?.id ?? "new"}`}

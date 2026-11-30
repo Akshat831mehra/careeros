@@ -542,9 +542,11 @@ model Resume {
   fileSize    Int?
   mimeType    String?
   storagePath String?
-  isDefault   Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  isDefault   Boolean   @default(false)
+  parsedText  String?
+  parsedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications Application[]
@@ -561,13 +563,18 @@ model Outreach {
   channel        OutreachChannel
   subject        String?
   message        String
-  sentAt         DateTime?
-  status         OutreachStatus  @default(DRAFT)
-  responseStatus String?
-  nextFollowUp   DateTime?
-  notes          String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  sentAt           DateTime?
+  status           OutreachStatus  @default(DRAFT)
+  responseStatus   String?
+  nextFollowUp     DateTime?
+  scheduledFor     DateTime?
+  sequenceKey      String?
+  stepIndex        Int?
+  providerMessageId String?
+  sendError        String?
+  notes            String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   contact     Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)

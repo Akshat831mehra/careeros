@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, Plus } from "lucide-react";
+import { BarChart3, CalendarDays, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useQuickAdd } from "@/components/quick-add/quick-add-provider";
 
@@ -10,6 +10,12 @@ export function DashboardActions() {
 
   return (
     <div className="flex items-center gap-2">
+      <Button variant="secondary" size="sm" asChild className="hidden sm:inline-flex">
+        <Link href="/analytics">
+          <BarChart3 className="h-3.5 w-3.5 text-muted" />
+          Analytics
+        </Link>
+      </Button>
       <Button variant="secondary" size="sm" asChild className="hidden sm:inline-flex">
         <Link href="/calendar">
           <CalendarDays className="h-3.5 w-3.5 text-muted" />

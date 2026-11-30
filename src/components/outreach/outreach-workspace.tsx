@@ -6,19 +6,32 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   Clock3,
+  Loader2,
+  Mail,
   MailCheck,
   MoreHorizontal,
   Pencil,
   Plus,
   Reply,
   Send,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,13 +39,25 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import {
   OutreachFormDialog,
   type OutreachFormValues,
 } from "@/components/outreach/outreach-form-dialog";
-import { deleteJson, patchJson } from "@/lib/client-api";
+import {
+  TemplateManager,
+  type TemplateRow,
+} from "@/components/outreach/template-manager";
+import { deleteJson, patchJson, postJson } from "@/lib/client-api";
 import {
   OUTREACH_CHANNEL_LABELS,
   OUTREACH_CHANNEL_OPTIONS,
@@ -40,7 +65,7 @@ import {
   OUTREACH_STATUS_OPTIONS,
   OUTREACH_STATUS_VARIANTS,
 } from "@/lib/constants";
-import { cn, formatShortDate, initials } from "@/lib/utils";
+import { cn, formatDateTime, formatShortDate, initials } from "@/lib/utils";
 
 export type OutreachRow = OutreachFormValues & {
   id: string;
@@ -48,7 +73,12 @@ export type OutreachRow = OutreachFormValues & {
   channel: keyof typeof OUTREACH_CHANNEL_LABELS;
   status: keyof typeof OUTREACH_STATUS_LABELS;
   createdAt: Date | string;
-  contact: { id: string; fullName: string; designation: string | null };
+  scheduledFor?: Date | string | null;
+  sequenceKey?: string | null;
+  stepIndex?: number | null;
+  providerMessageId?: string | null;
+  sendError?: string | null;
+  contact: { id: string; fullName: string; designation: string | null; email?: string | null };
   company: { id: string; name: string };
   application: { id: string; title: string } | null;
 };
@@ -74,18 +104,31 @@ function compareDates(a: Date | string | null | undefined, b: Date | string | nu
   return left - right;
 }
 
+function parseOffsets(value: string) {
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 12) return null;
+  const offsets = parts.map((part) => Number(part));
+  if (offsets.some((offset) => !Number.isInteger(offset) || offset < 0 || offset > 365)) return null;
+  return offsets;
+}
+
 export function OutreachWorkspace({
   records,
   contacts,
   companies,
   applications,
   templates,
+  userName,
 }: {
   records: OutreachRow[];
   contacts: { id: string; fullName: string; companyId: string | null; designation: string | null }[];
   companies: { id: string; name: string }[];
   applications: { id: string; title: string; companyId: string }[];
-  templates: { id: string; name: string; category: string; subject: string; body: string }[];
+  templates: TemplateRow[];
+  userName: string;
 }) {
   const router = useRouter();
   const [statusOverrides, setStatusOverrides] = React.useState<Record<string, OutreachRow["status"]>>({});
@@ -96,14 +139,17 @@ export function OutreachWorkspace({
   const [editing, setEditing] = React.useState<OutreachRow | null>(null);
   const [deleting, setDeleting] = React.useState<OutreachRow | null>(null);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
+  const [sendingId, setSendingId] = React.useState<string | null>(null);
+  const [templateItems, setTemplateItems] = React.useState(templates);
+  const [templatesOpen, setTemplatesOpen] = React.useState(false);
+  const [sequenceTarget, setSequenceTarget] = React.useState<OutreachRow | null>(null);
+  const [sequenceTemplateId, setSequenceTemplateId] = React.useState("none");
+  const [sequenceOffsets, setSequenceOffsets] = React.useState("0,3,7");
+  const [sendFirst, setSendFirst] = React.useState(true);
+  const [sequencePending, setSequencePending] = React.useState(false);
 
-  const items = React.useMemo(
-    () =>
-      records
-        .filter((row) => !hiddenIds.includes(row.id))
-        .map((row) => (row.id in statusOverrides ? { ...row, status: statusOverrides[row.id] } : row)),
-    [hiddenIds, records, statusOverrides],
-  );
+  React.useEffect(() => setItems(records), [records]);
+  React.useEffect(() => setTemplateItems(templates), [templates]);
 
   const sorted = React.useMemo(() => {
     const rows = [...items];
@@ -166,6 +212,62 @@ export function OutreachWorkspace({
     }
   }
 
+  async function sendNow(record: OutreachRow) {
+    setSendingId(record.id);
+    try {
+      const result = await postJson<{
+        outreach: OutreachRow;
+        simulated?: boolean;
+        error?: string | null;
+      }>(`/api/outreach/${record.id}/send`, {});
+      setItems((rows) => rows.map((row) => (row.id === record.id ? result.outreach : row)));
+      if (result.error) toast.error(`Email provider error: ${result.error}`);
+      else if (result.simulated) toast.success("Email simulated — saved to the local outbox");
+      else toast.success("Email sent");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send this email");
+    } finally {
+      setSendingId(null);
+    }
+  }
+
+  function openSequence(record: OutreachRow) {
+    setSequenceTarget(record);
+    setSequenceTemplateId("none");
+    setSequenceOffsets("0,3,7");
+    setSendFirst(true);
+  }
+
+  async function submitSequence(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sequenceTarget) return;
+    const offsets = parseOffsets(sequenceOffsets);
+    if (!offsets) {
+      toast.error("Enter 1–12 day offsets between 0 and 365, for example 0,3,7");
+      return;
+    }
+    setSequencePending(true);
+    try {
+      const result = await postJson<{ outreach: OutreachRow[]; count: number }>("/api/outreach/sequence", {
+        contactId: sequenceTarget.contactId,
+        companyId: sequenceTarget.companyId,
+        applicationId: sequenceTarget.applicationId ?? null,
+        templateId: sequenceTemplateId === "none" ? null : sequenceTemplateId,
+        offsets,
+        sendNow: sendFirst,
+      });
+      setItems((rows) => [...result.outreach, ...rows.filter((row) => !result.outreach.some((item) => item.id === row.id))]);
+      toast.success(`${result.count} follow-up ${result.count === 1 ? "step" : "steps"} scheduled`);
+      setSequenceTarget(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create the follow-up sequence");
+    } finally {
+      setSequencePending(false);
+    }
+  }
+
   async function handleDelete() {
     if (!deleting) return;
     try {
@@ -195,7 +297,28 @@ export function OutreachWorkspace({
     );
   }
 
-  function renderRowActions(record: OutreachRow) {
+  function StatusBadges({ record }: { record: OutreachRow }) {
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        <Badge variant={OUTREACH_STATUS_VARIANTS[record.status]}>{OUTREACH_STATUS_LABELS[record.status]}</Badge>
+        {record.scheduledFor && (
+          <Badge variant="outline" title={`Scheduled for ${formatDateTime(record.scheduledFor)}`}>
+            Scheduled {formatShortDate(record.scheduledFor)}
+          </Badge>
+        )}
+        {record.sequenceKey && (
+          <Badge variant="outline" title="Part of a follow-up sequence">
+            Sequence{record.stepIndex != null ? ` ${record.stepIndex + 1}` : ""}
+          </Badge>
+        )}
+        {record.sendError && (
+          <Badge variant="danger" title={record.sendError}>Send error</Badge>
+        )}
+      </div>
+    );
+  }
+
+  function RowActions({ record }: { record: OutreachRow }) {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -203,7 +326,16 @@ export function OutreachWorkspace({
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-[340px] overflow-y-auto">
+        <DropdownMenuContent align="end" className="max-h-[380px] overflow-y-auto">
+          <DropdownMenuItem disabled={sendingId === record.id} onSelect={() => void sendNow(record)}>
+            {sendingId === record.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />}
+            {record.sentAt ? "Send again" : "Send now"}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openSequence(record)}>
+            <CalendarDays className="h-3 w-3" />
+            Follow-up sequence
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem disabled={updatingId === record.id || record.status === "SENT"} onSelect={() => void updateStatus(record.id, "SENT")}>
             <MailCheck className="h-3 w-3" />
             Mark as sent
@@ -259,6 +391,10 @@ export function OutreachWorkspace({
           },
         ]}
       >
+        <Button size="sm" variant="secondary" onClick={() => setTemplatesOpen(true)}>
+          <Sparkles className="h-3.5 w-3.5" />
+          Templates
+        </Button>
         <Button
           size="sm"
           variant="brand"
@@ -318,9 +454,7 @@ export function OutreachWorkspace({
                       </td>
                       <td className="max-w-[150px] truncate px-3 py-3 text-[11.5px] text-muted-strong">{record.company.name}</td>
                       <td className="px-3 py-3 text-[11px] text-muted-strong">{OUTREACH_CHANNEL_LABELS[record.channel]}</td>
-                      <td className="px-3 py-3">
-                        <Badge variant={OUTREACH_STATUS_VARIANTS[record.status]}>{OUTREACH_STATUS_LABELS[record.status]}</Badge>
-                      </td>
+                      <td className="px-3 py-3"><StatusBadges record={record} /></td>
                       <td className="px-3 py-3 text-[11px] text-muted-strong">{formatShortDate(record.sentAt)}</td>
                       <td className="px-3 py-3 text-[11px] text-muted-strong">{formatShortDate(record.nextFollowUp)}</td>
                       <td className="px-3 py-3">{renderRowActions(record)}</td>
@@ -347,7 +481,7 @@ export function OutreachWorkspace({
                     </p>
                     <p className="mt-1 line-clamp-2 text-[10.5px] leading-relaxed text-muted-strong">{record.message}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge variant={OUTREACH_STATUS_VARIANTS[record.status]}>{OUTREACH_STATUS_LABELS[record.status]}</Badge>
+                      <StatusBadges record={record} />
                       <Badge variant="outline">{OUTREACH_CHANNEL_LABELS[record.channel]}</Badge>
                       {record.sentAt && <span className="text-[9.5px] text-muted">Sent {formatShortDate(record.sentAt)}</span>}
                     </div>
@@ -367,9 +501,81 @@ export function OutreachWorkspace({
         contacts={contacts}
         companies={companies}
         applications={applications}
-        templates={templates}
+        templates={templateItems}
         record={editing}
       />
+
+      <TemplateManager
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        templates={templateItems}
+        onTemplatesChange={setTemplateItems}
+      />
+
+      <Dialog open={Boolean(sequenceTarget)} onOpenChange={(open) => !open && setSequenceTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Follow-up sequence</DialogTitle>
+            <DialogDescription>
+              Schedule a email sequence for {sequenceTarget?.contact.fullName} at {sequenceTarget?.company.name}. Messages are signed as {userName}.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitSequence}>
+            <div className="space-y-4 px-6 py-5">
+              <div>
+                <Label className="mb-1.5 block" htmlFor="sequence-template">Template</Label>
+                <Select value={sequenceTemplateId} onValueChange={setSequenceTemplateId}>
+                  <SelectTrigger id="sequence-template">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Starter cold email</SelectItem>
+                    {templateItems.map((template) => (
+                      <SelectItem key={template.id} value={template.id}>
+                        {template.name} · {template.category}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="mb-1.5 block" htmlFor="sequence-offsets">Day offsets</Label>
+                <Input
+                  id="sequence-offsets"
+                  value={sequenceOffsets}
+                  onChange={(event) => setSequenceOffsets(event.target.value)}
+                  placeholder="0,3,7"
+                />
+                <p className="mt-1 text-[10px] text-muted">Comma-separated days from today, up to 12 steps.</p>
+              </div>
+              <label className="flex cursor-pointer items-start gap-2 text-[11.5px] leading-relaxed text-muted-strong">
+                <input
+                  type="checkbox"
+                  checked={sendFirst}
+                  onChange={(event) => setSendFirst(event.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 accent-brand"
+                />
+                Send the day-0 email immediately
+              </label>
+              {sendFirst && sequenceOffsets.split(",").some((part) => part.trim() === "0") && (
+                <div className="rounded-lg bg-brand-soft px-3 py-2 text-[10.5px] leading-relaxed text-brand">
+                  No SMTP configured? The first email is saved to a simulated local outbox instead.
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSequenceTarget(null)} disabled={sequencePending}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" variant="brand" disabled={sequencePending}>
+                {sequencePending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarDays className="h-3.5 w-3.5" />}
+                {sequencePending ? "Scheduling…" : "Create sequence"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => !open && setDeleting(null)}

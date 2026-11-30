@@ -72,7 +72,7 @@ export default async function OutreachPage({ searchParams }: { searchParams: Sea
     }),
     prisma.emailTemplate.findMany({
       where: { userId: user.id },
-      select: { id: true, name: true, category: true, subject: true, body: true },
+      select: { id: true, name: true, category: true, subject: true, body: true, isDefault: true },
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
     }),
   ]);
@@ -102,6 +102,7 @@ export default async function OutreachPage({ searchParams }: { searchParams: Sea
         companies={companies}
         applications={applications}
         templates={templates}
+        userName={user.name}
       />
     </div>
   );

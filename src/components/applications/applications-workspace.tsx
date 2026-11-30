@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BulkActionsBar } from "@/components/modules/bulk-actions-bar";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import {
   ApplicationFormDialog,
@@ -241,7 +242,10 @@ export function ApplicationsWorkspace({
   const [deleting, setDeleting] = React.useState<ApplicationRow | null>(null);
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<KanbanColumnId | null>(null);
-  const [movingIds, setMovingIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const [movingId, setMovingId] = React.useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = React.useState(false);
+  const selectAllRef = React.useRef<HTMLInputElement>(null);
 
   const items = React.useMemo(
     () =>
@@ -250,6 +254,9 @@ export function ApplicationsWorkspace({
         .map((application) => ({ ...application, ...overrides[application.id] })),
     [applications, hiddenIds, overrides],
   );
+
+  const selectionCheckboxClass =
+    "h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border-strong bg-surface accent-brand";
 
   const sorted = React.useMemo(() => {
     const rows = [...items];
@@ -282,6 +289,35 @@ export function ApplicationsWorkspace({
     });
     return rows;
   }, [direction, items, sortKey]);
+
+  const activeSelectedIds = React.useMemo(
+    () => [...selectedIds].filter((id) => items.some((item) => item.id === id)),
+    [items, selectedIds],
+  );
+  const allVisibleSelected = sorted.length > 0 && sorted.every((row) => selectedIds.has(row.id));
+  const someVisibleSelected = sorted.some((row) => selectedIds.has(row.id));
+
+  React.useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+  }, [allVisibleSelected, someVisibleSelected]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) sorted.forEach((row) => next.delete(row.id));
+      else sorted.forEach((row) => next.add(row.id));
+      return next;
+    });
+  }
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setDirection((current) => (current === "asc" ? "desc" : "asc"));
@@ -418,8 +454,12 @@ export function ApplicationsWorkspace({
     try {
       await deleteJson(`/api/applications/${deleting.id}`);
       toast.success(`${deleting.title} removed from your pipeline`);
-      setHiddenIds((ids) => (ids.includes(deleting.id) ? ids : [...ids, deleting.id]));
-      setDeleting(null);
+      setItems((rows) => rows.filter((row) => row.id !== deleting.id));
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(deleting.id);
+        return next;
+      });
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete application");
@@ -427,7 +467,121 @@ export function ApplicationsWorkspace({
     }
   }
 
-  const sortProps = { activeSort: sortKey, direction, onToggle: toggleSort };
+  async function handleBulkDelete() {
+    const ids = activeSelectedIds;
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let removed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await deleteJson(`/api/applications/${id}`);
+        removed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (removed) {
+      toast.success(`${removed} application${removed === 1 ? "" : "s"} deleted`);
+      setItems((rows) => rows.filter((row) => !ids.includes(row.id)));
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) {
+      toast.error(`Could not delete ${failed} of ${ids.length} applications`);
+      throw new Error("Some deletions failed");
+    }
+  }
+
+  async function handleBulkStatus(value: string) {
+    const status = value as keyof typeof APPLICATION_STATUS_LABELS;
+    const ids = activeSelectedIds.filter((id) => items.find((item) => item.id === id)?.status !== status);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    let changed = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await patchJson(`/api/applications/${id}`, { status });
+        changed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    if (changed) {
+      toast.success(`${changed} application${changed === 1 ? "" : "s"} moved to ${APPLICATION_STATUS_LABELS[status]}`);
+      setItems((rows) => rows.map((row) => (ids.includes(row.id) ? { ...row, status } : row)));
+      setSelectedIds(new Set());
+      router.refresh();
+    }
+    if (failed) toast.error(`Could not update ${failed} of ${ids.length} applications`);
+  }
+
+  function SortHeader({ sort }: { sort: SortKey }) {
+    return (
+      <button
+        type="button"
+        onClick={() => toggleSort(sort)}
+        className={cn(
+          "inline-flex items-center gap-1 text-[9.5px] font-medium uppercase tracking-[0.08em] transition-colors hover:text-foreground",
+          sortKey === sort ? "text-foreground" : "text-muted",
+        )}
+      >
+        {SORT_LABELS[sort]}
+        {sortKey === sort && (direction === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+      </button>
+    );
+  }
+
+  function RowActions({ application }: { application: ApplicationRow }) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${application.title}`}>
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-h-[340px] overflow-y-auto">
+          <DropdownMenuItem asChild>
+            <Link href={`/applications/${application.id}`}>View details</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/companies/${application.companyId}`}>Open company</Link>
+          </DropdownMenuItem>
+          {application.postingUrl && (
+            <DropdownMenuItem asChild>
+              <a href={application.postingUrl} target="_blank" rel="noreferrer">
+                Job posting
+                <ExternalLink className="ml-auto h-3 w-3" />
+              </a>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Move to</DropdownMenuLabel>
+          {APPLICATION_STATUS_OPTIONS.map((option) => (
+            <DropdownMenuItem
+              key={option.value}
+              disabled={option.value === application.status || movingId === application.id}
+              onSelect={() => void changeStatus(application.id, option.value)}
+            >
+              {option.label}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => { setEditing(application); setFormOpen(true); }}>
+            <Pencil className="h-3 w-3" />
+            Edit application
+          </DropdownMenuItem>
+          <DropdownMenuItem className="text-danger" onSelect={() => setDeleting(application)}>
+            <Trash2 className="h-3 w-3" />
+            Delete application
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   return (
     <>
@@ -502,16 +656,26 @@ export function ApplicationsWorkspace({
         <>
           <Card className="mt-4 hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1120px] border-collapse text-left">
+              <table className="w-full min-w-[1020px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-surface-muted/60">
-                    <th className="px-5 py-3"><SortHeader sort="title" {...sortProps} /></th>
-                    <th className="px-3 py-3"><SortHeader sort="company" {...sortProps} /></th>
-                    <th className="px-3 py-3"><SortHeader sort="status" {...sortProps} /></th>
-                    <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Source</th>
-                    <th className="px-3 py-3"><SortHeader sort="workMode" {...sortProps} /></th>
-                    <th className="px-3 py-3"><SortHeader sort="dateApplied" {...sortProps} /></th>
-                    <th className="px-3 py-3"><SortHeader sort="nextFollowUp" {...sortProps} /></th>
+                    <th className="w-10 px-3 py-3">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label="Select all applications"
+                        className={selectionCheckboxClass}
+                      />
+                    </th>
+                    <th className="px-5 py-3"><SortHeader sort="title" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="company" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="status" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="workMode" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="dateApplied" /></th>
+                    <th className="px-3 py-3"><SortHeader sort="nextFollowUp" /></th>
                     <th className="px-3 py-3 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">Activity</th>
                     <th className="px-3 py-3"><SortHeader sort="updatedAt" {...sortProps} /></th>
                     <th className="w-12 px-3 py-3" />
@@ -519,7 +683,23 @@ export function ApplicationsWorkspace({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sorted.map((application) => (
-                    <tr key={application.id} className="group transition-colors hover:bg-surface-muted/50">
+                    <tr
+                      key={application.id}
+                      className={cn(
+                        "group transition-colors hover:bg-surface-muted/50",
+                        selectedIds.has(application.id) && "bg-brand-soft/40",
+                      )}
+                    >
+                      <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(application.id)}
+                          onChange={() => toggleSelected(application.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          aria-label={`Select ${application.title}`}
+                          className={selectionCheckboxClass}
+                        />
+                      </td>
                       <td className="px-5 py-3">
                         <Link href={`/applications/${application.id}`} className="block min-w-0">
                           <span className="block truncate text-[12px] font-medium text-foreground group-hover:text-brand">
@@ -579,8 +759,16 @@ export function ApplicationsWorkspace({
 
           <div className="mt-4 space-y-2 lg:hidden">
             {sorted.map((application) => (
-              <Card key={application.id} className="p-3">
+              <Card key={application.id} className={cn("p-3", selectedIds.has(application.id) && "bg-brand-soft/40")}>
                 <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(application.id)}
+                    onChange={() => toggleSelected(application.id)}
+                    onClick={(event) => event.stopPropagation()}
+                    aria-label={`Select ${application.title}`}
+                    className={cn(selectionCheckboxClass, "mt-2.5")}
+                  />
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-info-soft text-[10px] font-semibold text-info">
                     {initials(application.company.name)}
                   </span>
@@ -654,6 +842,10 @@ export function ApplicationsWorkspace({
                       key={application.id}
                       draggable
                       onDragStart={(event) => {
+                        if (event.target instanceof HTMLInputElement) {
+                          event.preventDefault();
+                          return;
+                        }
                         event.dataTransfer.setData("text/plain", application.id);
                         event.dataTransfer.effectAllowed = "move";
                         setDraggingId(application.id);
@@ -665,10 +857,20 @@ export function ApplicationsWorkspace({
                       className={cn(
                         "cursor-grab p-3 transition-all active:cursor-grabbing",
                         draggingId === application.id && "opacity-50",
-                        movingIds.has(application.id) && "opacity-70",
+                        movingId === application.id && "opacity-70",
+                        selectedIds.has(application.id) && "bg-brand-soft/40",
                       )}
                     >
                       <div className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(application.id)}
+                          onChange={() => toggleSelected(application.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          onMouseDown={(event) => event.stopPropagation()}
+                          aria-label={`Select ${application.title}`}
+                          className={cn(selectionCheckboxClass, "mt-0.5")}
+                        />
                         <div className="min-w-0 flex-1">
                           <Link href={`/applications/${application.id}`} className="block truncate text-[11.5px] font-medium text-foreground hover:text-brand">
                             {application.title}
@@ -717,6 +919,15 @@ export function ApplicationsWorkspace({
           })}
         </div>
       )}
+
+      <BulkActionsBar
+        count={activeSelectedIds.length}
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={handleBulkDelete}
+        onStatusChange={handleBulkStatus}
+        statusOptions={APPLICATION_STATUS_OPTIONS}
+        busy={bulkBusy}
+      />
 
       <ApplicationFormDialog
         key={`${formOpen ? "open" : "closed"}-${editing?.id ?? "new"}`}

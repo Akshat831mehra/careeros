@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import {
   ArrowRight,
+  BarChart3,
   BriefcaseBusiness,
   Building2,
   CalendarClock,
+  Database,
   LayoutDashboard,
   ListChecks,
   Plus,
+  Radar,
   Search,
   Send,
   Settings,
@@ -27,10 +30,13 @@ const jumpItems = [
   { label: "Applications", href: "/applications", icon: BriefcaseBusiness },
   { label: "Contacts", href: "/contacts", icon: Users },
   { label: "Outreach", href: "/outreach", icon: Send },
+  { label: "Job Radar", href: "/jobs", icon: Radar },
+  { label: "Analytics", href: "/analytics", icon: BarChart3 },
   { label: "Calendar", href: "/calendar", icon: CalendarClock },
   { label: "Tasks & Follow-ups", href: "/tasks", icon: ListChecks },
   { label: "My Profile", href: "/profile", icon: UserRound },
   { label: "Settings", href: "/settings", icon: Settings },
+  { label: "Data & Backup", href: "/data", icon: Database },
 ];
 
 const quickActions = [

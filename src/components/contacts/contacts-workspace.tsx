@@ -30,6 +30,7 @@ import { ListToolbar } from "@/components/modules/list-toolbar";
 import { ContactFormDialog, type ContactFormValues } from "@/components/contacts/contact-form-dialog";
 import { LinkedinIcon } from "@/components/icons";
 import { deleteJson, patchJson } from "@/lib/client-api";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import {
   CONTACT_TYPE_LABELS,
   CONTACT_TYPE_OPTIONS,

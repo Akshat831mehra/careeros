@@ -29,6 +29,7 @@ import { BulkActionsBar } from "@/components/modules/bulk-actions-bar";
 import { ListToolbar } from "@/components/modules/list-toolbar";
 import { CompanyFormDialog, type CompanyFormValues } from "@/components/companies/company-form-dialog";
 import { deleteJson, patchJson } from "@/lib/client-api";
+import { safeExternalHttpUrl } from "@/lib/safe-external-url";
 import {
   COMPANY_STATUS_LABELS,
   COMPANY_STATUS_OPTIONS,
@@ -230,6 +231,10 @@ export function CompaniesWorkspace({ companies }: { companies: CompanyRow[] }) {
           (sortDirection === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
       </button>
     );
+  }
+
+  function renderSortHeader(sort: SortKey) {
+    return <SortHeader sort={sort} />;
   }
 
   return (

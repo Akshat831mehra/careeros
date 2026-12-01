@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "CareerOS Job Capture",
+  "short_name": "CareerOS",
+  "version": "1.0.0",
+  "description": "Capture jobs you apply to on LinkedIn, Naukri, Indeed, Instahyre, Cutshort, Hirist and Wellfound into CareerOS.",
+  "permissions": ["storage", "activeTab", "scripting", "notifications"],
+  "host_permissions": [
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "*://*.linkedin.com/*",
+    "*://*.naukri.com/*",
+    "*://*.indeed.com/*",
+    "*://*.indeed.co.in/*",
+    "*://*.instahyre.com/*",
+    "*://*.cutshort.io/*",
+    "*://*.hirist.com/*",
+    "*://*.hirist.tech/*",
+    "*://*.wellfound.com/*",
+    "*://*.angellist.com/*"
+  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "48": "icon-48.png",
+    "128": "icon-128.png",
+    "192": "icon-192.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.linkedin.com/jobs/*",
+        "*://*.naukri.com/*",
+        "*://*.indeed.com/*",
+        "*://*.indeed.co.in/*",
+        "*://*.instahyre.com/*",
+        "*://*.cutshort.io/*",
+        "*://*.hirist.com/*",
+        "*://*.hirist.tech/*",
+        "*://*.wellfound.com/*",
+        "*://*.angellist.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

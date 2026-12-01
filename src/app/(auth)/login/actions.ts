@@ -36,6 +36,12 @@ const loginSchema = z.object({
   password: z.string().min(1, "Enter your password"),
 });
 
+function safeNextPath(value: FormDataEntryValue | null) {
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  if (value.startsWith("//") || value.includes("\\") || /[\r\n]/.test(value)) return "/";
+  return value;
+}
+
 // A valid bcrypt hash used only to equalize work when an account does not exist.
 const DUMMY_PASSWORD_HASH = "$2b$12$gr/eCbo3U.6//CC16ZMC1OIzpl9kX4BIPLrXjoP2hX1lM1CNRUmwO";
 
@@ -123,10 +129,10 @@ export async function loginAction(_prevState: LoginState, formData: FormData): P
   });
 
   await createSession(user.id);
-  redirect("/");
+  redirect(safeNextPath(formData.get("next")));
 }
 
-export async function demoLoginAction(): Promise<LoginState> {
+export async function demoLoginAction(_prevState: LoginState, formData: FormData): Promise<LoginState> {
   const enabled = process.env.ENABLE_DEMO_LOGIN === "true";
   const demoEmail = process.env.DEMO_EMAIL;
   if (!enabled || !demoEmail) {
@@ -164,5 +170,5 @@ export async function demoLoginAction(): Promise<LoginState> {
   });
 
   await createSession(user.id);
-  redirect("/");
+  redirect(safeNextPath(formData.get("next")));
 }

@@ -10,7 +10,13 @@ import { Label } from "@/components/ui/label";
 import { ensureSingleSubmitGuard, type SingleSubmitGuard } from "@/lib/single-submit";
 import { useCooldown } from "@/lib/use-cooldown";
 
-export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
+export function LoginForm({
+  demoEnabled = false,
+  next = "/",
+}: {
+  demoEnabled?: boolean;
+  next?: string;
+}) {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
   const [demoState, demoFormAction, demoPending] = useActionState<LoginState, FormData>(
     demoLoginAction,
@@ -59,6 +65,7 @@ export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
       </div>
 
       <form action={formAction} onSubmit={onSubmit} className="space-y-4">
+        <input type="hidden" name="next" value={next} />
         <div className="space-y-1.5">
           <Label htmlFor="email">Email address</Label>
           <Input
@@ -145,6 +152,7 @@ export function LoginForm({ demoEnabled = false }: { demoEnabled?: boolean }) {
 
       {demoEnabled && (
         <form action={demoFormAction} onSubmit={onDemoSubmit}>
+          <input type="hidden" name="next" value={next} />
           <Button
             type="submit"
             variant="secondary"

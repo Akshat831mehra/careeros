@@ -12,17 +12,24 @@ export const metadata: Metadata = {
   description: "Sign in to your CareerOS workspace.",
 };
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
   // During an action re-render Next swaps the cookie store; treat a read failure as anonymous here.
   const user = await getCurrentUser().catch(() => null);
-  if (user) redirect("/");
+  const params = await searchParams;
+  const rawNext = params.next;
+  const next = typeof rawNext === "string" ? rawNext : "/";
+  if (user) redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
 
   const demoEnabled =
     process.env.ENABLE_DEMO_LOGIN === "true" && Boolean(process.env.DEMO_EMAIL);
 
   return (
     <AuthShell>
-      <LoginForm demoEnabled={demoEnabled} />
+      <LoginForm demoEnabled={demoEnabled} next={next} />
     </AuthShell>
   );
 }

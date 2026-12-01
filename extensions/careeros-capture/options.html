@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CareerOS capture settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 32px 20px;
+        background: #f6f7f9;
+        color: #16201c;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0d1512;
+          color: #e7f0eb;
+        }
+      }
+      main {
+        max-width: 680px;
+        margin: 0 auto;
+        background: #fff;
+        border: 1px solid #dce4df;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 10px 40px rgba(15, 42, 30, 0.06);
+      }
+      @media (prefers-color-scheme: dark) {
+        main {
+          background: #13201a;
+          border-color: #263a30;
+        }
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 24px;
+      }
+      p {
+        line-height: 1.55;
+        color: #5c6b64;
+      }
+      @media (prefers-color-scheme: dark) {
+        p {
+          color: #a9bdb3;
+        }
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 650;
+        margin: 18px 0 7px;
+      }
+      input[type="url"],
+      input[type="password"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 11px 12px;
+        border: 1px solid #cbd7d0;
+        border-radius: 9px;
+        background: #fff;
+        color: #16201c;
+        font: inherit;
+      }
+      @media (prefers-color-scheme: dark) {
+        input[type="url"],
+        input[type="password"] {
+          background: #0d1512;
+          color: #e7f0eb;
+          border-color: #355044;
+        }
+      }
+      .check {
+        display: flex;
+        gap: 9px;
+        align-items: flex-start;
+        margin: 18px 0;
+      }
+      .check input {
+        margin-top: 3px;
+      }
+      .check span {
+        line-height: 1.45;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 22px;
+      }
+      button {
+        border: 0;
+        border-radius: 9px;
+        padding: 10px 16px;
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+        background: #0f766e;
+        color: white;
+      }
+      button.secondary {
+        background: #e7eeea;
+        color: #16201c;
+      }
+      @media (prefers-color-scheme: dark) {
+        button.secondary {
+          background: #263a30;
+          color: #e7f0eb;
+        }
+      }
+      #status {
+        margin-top: 18px;
+        padding: 12px 14px;
+        border-radius: 9px;
+        background: #edf6f2;
+        color: #14532d;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      #status.error {
+        background: #fff0f3;
+        color: #9f1239;
+      }
+      ol,
+      code {
+        font-size: 13px;
+      }
+      ol {
+        padding-left: 20px;
+      }
+      li {
+        margin: 6px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CareerOS Job Capture</h1>
+      <p>Configure the extension once. It will save applications to CareerOS after it sees a job portal confirm that your application was submitted.</p>
+
+      <label for="base-url">CareerOS URL</label>
+      <input id="base-url" type="url" placeholder="http://localhost:3000" autocomplete="off" />
+
+      <label for="token">Capture token</label>
+      <input id="token" type="password" placeholder="Paste the token from Job Radar" autocomplete="off" />
+
+      <div class="check">
+        <input id="auto-capture" type="checkbox" checked />
+        <span>Automatically save when a portal shows “Application submitted” or a similar confirmation.</span>
+      </div>
+
+      <div class="actions">
+        <button id="save">Save settings</button>
+        <button id="test" class="secondary">Test connection</button>
+      </div>
+
+      <div id="status" role="status">Loading…</div>
+
+      <h2 style="font-size: 16px; margin-top: 28px">How to get the token</h2>
+      <ol>
+        <li>Open CareerOS and go to <strong>Job Radar</strong>.</li>
+        <li>Find the <strong>Capture token</strong> row and click <strong>Copy</strong>.</li>
+        <li>Paste it above and save.</li>
+        <li>Allow the extension to access your CareerOS URL when Chrome asks.</li>
+      </ol>
+
+      <p style="font-size: 12px">The token is stored in this Chrome profile. Treat it like a password; regenerate it in Job Radar if you lose it.</p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

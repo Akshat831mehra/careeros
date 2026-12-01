@@ -27,5 +27,6 @@ export const config = {
     "/tasks/:path*",
     "/settings/:path*",
     "/profile/:path*",
+    "/share/:path*",
   ],
 };

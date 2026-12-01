@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CareerOS capture</title>
+    <style>
+      body {
+        width: 280px;
+        margin: 0;
+        padding: 18px;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #16201c;
+        background: #fff;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+      #status {
+        font-size: 12px;
+        line-height: 1.45;
+        color: #5c6b64;
+        margin-bottom: 14px;
+      }
+      #result {
+        font-size: 12px;
+        line-height: 1.45;
+        margin-top: 12px;
+      }
+      #result.error {
+        color: #9f1239;
+      }
+      #result.success {
+        color: #0f766e;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 8px 0;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: #0f766e;
+        color: white;
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #edf2ef;
+        color: #16201c;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>CareerOS</h1>
+    <div id="status">Checking setup…</div>
+    <button id="capture">Capture current job</button>
+    <button id="radar" class="secondary">Open Job Radar</button>
+    <button id="options" class="secondary">Settings</button>
+    <div id="result" role="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

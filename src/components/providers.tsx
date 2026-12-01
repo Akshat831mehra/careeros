@@ -6,6 +6,14 @@ import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  React.useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // PWA install is optional; the app works normally without it.
+      });
+    }
+  }, []);
+
   return (
     <ThemeProvider>
       <TooltipProvider delayDuration={250}>

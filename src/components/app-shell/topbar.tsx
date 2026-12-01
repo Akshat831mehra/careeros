@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
+import { BackButton } from "./back-button";
 import { MobileSidebar } from "./mobile-sidebar";
 import { CommandMenu } from "./command-menu";
 import { QuickAddMenu } from "./quick-add-menu";
@@ -33,6 +34,7 @@ export function Topbar({
   return (
     <header className="sticky top-0 z-20 flex h-[60px] items-center justify-between gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
+        <BackButton />
         <MobileSidebar user={user} counts={counts} />
         <div className="hidden items-center gap-1.5 text-[11px] text-muted md:flex">
           <Link

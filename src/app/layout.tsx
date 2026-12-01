@@ -20,6 +20,12 @@ export const metadata: Metadata = {
   applicationName: "CareerOS",
   icons: {
     icon: "/icon.svg",
+    apple: "/apple-icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "CareerOS",
+    statusBarStyle: "default",
   },
 };
 
